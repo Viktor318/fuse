@@ -25,15 +25,13 @@
 
 #include "libspectrum.h"
 
-#include <string.h>
-
-#include "ide.h"
 #include "infrastructure/startup_manager.h"
 #include "machine.h"
 #include "module.h"
 #include "periph.h"
 #include "settings.h"
 #include "ui/ui.h"
+#include "xxxmmc.h"
 #include "zxmmc.h"
 
 /* Private function prototypes */
@@ -58,11 +56,8 @@ static const periph_t zxmmc_periph = {
   /* .activate = */ NULL,
 };
 
-/* The card inserted into the ZXMMC. For now, we emulate only one card. */
-static libspectrum_mmc_card *card;
-
-/* The card currently selected via the "card select" call */
-static libspectrum_mmc_card *current_card;
+/* The MMC card handling state */
+static xxxmmc_t *mmc_state;
 
 static void zxmmc_reset( int hard_reset );
 static void zxmmc_enabled_snapshot( libspectrum_snap *snap );
@@ -81,49 +76,26 @@ static module_info_t zxmmc_module_info = {
 /* Eject menu item */
 static const ui_menu_item eject_menu_item = UI_MENU_ITEM_MEDIA_IDE_ZXMMC_EJECT;
 
-/* Housekeeping functions */
-
-static int backing_attached;
-
-static int
-insert_backing( const char *filename )
-{
-  int error = libspectrum_mmc_insert( card, filename );
-  backing_attached = !error && filename != NULL;
-  return error;
-}
-
 int
 zxmmc_backing_attached( void )
 {
-  return backing_attached;
+  return xxxmmc_backing_attached( mmc_state );
 }
 
 int
 zxmmc_has_dirty_media( void )
 {
-  return backing_attached && libspectrum_mmc_dirty( card );
+  return xxxmmc_has_dirty_media( mmc_state );
 }
 
 static int
 zxmmc_init( void *context )
 {
-  card = libspectrum_mmc_alloc();
+  int error;
 
-  ui_menu_activate( eject_menu_item, 0 );
-
-  if( settings_current.zxmmc_file ) {
-    int error;
-
-    error = insert_backing( settings_current.zxmmc_file );
-    if( !error ) error = ui_menu_activate( eject_menu_item, 1 );
-    if( error ) {
-      libspectrum_mmc_free( card );
-      card = NULL;
-      backing_attached = 0;
-      return error;
-    }
-  }
+  error = xxxmmc_init( &mmc_state, &settings_current.zxmmc_file,
+                       eject_menu_item );
+  if( error ) return error;
 
   module_register( &zxmmc_module_info );
 
@@ -135,8 +107,7 @@ zxmmc_init( void *context )
 static void
 zxmmc_end( void )
 {
-  libspectrum_mmc_free( card );
-  backing_attached = 0;
+  xxxmmc_free( mmc_state );
 }
 
 void
@@ -155,76 +126,31 @@ zxmmc_register_startup( void )
 static void
 zxmmc_reset( int hard_reset )
 {
-  libspectrum_mmc_reset( card );
-}
-
-static int
-dirty_fn_wrapper( void *context )
-{
-  return libspectrum_mmc_dirty( (libspectrum_mmc_card*)context );
-}
-
-static libspectrum_error
-commit_fn_wrapper( void *context )
-{
-  libspectrum_mmc_commit( (libspectrum_mmc_card*)context );
-  return LIBSPECTRUM_ERROR_NONE;
-}
-
-static libspectrum_error
-eject_fn_wrapper( void *context )
-{
-  libspectrum_mmc_eject( (libspectrum_mmc_card*)context );
-  backing_attached = 0;
-  return LIBSPECTRUM_ERROR_NONE;
-}
-
-static int
-mmc_eject( libspectrum_mmc_card *card, const ui_confirm_save_t *choice )
-{
-  return ide_eject_mass_storage( dirty_fn_wrapper, commit_fn_wrapper,
-      eject_fn_wrapper, card,
-      "Card has been modified.\nDo you want to save it?",
-      &settings_current.zxmmc_file,
-      eject_menu_item, choice );
+  xxxmmc_reset( mmc_state );
 }
 
 int
 zxmmc_insert( const char *filename )
 {
-  int error;
-
-  /* Remove any currently inserted card; abort if we want to keep the current
-     card */
-  if( settings_current.zxmmc_file )
-    if( mmc_eject( card, NULL ) )
-      return 0;
-
-  settings_set_string( &settings_current.zxmmc_file, filename );
-
-  error = insert_backing( filename );
-  if( error ) return error;
-  return ui_menu_activate( eject_menu_item, 1 );
+  return xxxmmc_insert( mmc_state, &settings_current.zxmmc_file, filename );
 }
 
 void
 zxmmc_commit( void )
 {
-  libspectrum_mmc_commit( card );
+  xxxmmc_commit( mmc_state );
 }
 
 int
 zxmmc_eject( void )
 {
-  return mmc_eject( card, NULL );
+  return xxxmmc_eject( mmc_state, &settings_current.zxmmc_file, NULL );
 }
 
 int
 zxmmc_eject_authorized( int save )
 {
-  ui_confirm_save_t choice =
-    save ? UI_CONFIRM_SAVE_SAVE : UI_CONFIRM_SAVE_DONTSAVE;
-  return mmc_eject( card, &choice );
+  return xxxmmc_eject_authorized( mmc_state, &settings_current.zxmmc_file, save );
 }
 
 /* Port read/writes */
@@ -232,34 +158,19 @@ zxmmc_eject_authorized( int save )
 static void
 zxmmc_card_select( libspectrum_word port GCC_UNUSED, libspectrum_byte data )
 {
-  /* D0 = MMC0, D1 = MMC1, active LOW
-     somehow logic prevents enabling both cards at the same time */
-  switch( data & 0x03 ) {
-    case 0x02:
-      current_card = card;
-      break;
-    case 0x01:
-      /* TODO: select second card */
-      current_card = NULL;
-      break;
-    default:
-      current_card = NULL;
-      break;
-  }
+  xxxmmc_card_select( mmc_state, xxxmmc_card_id_decode( data ), 1 );
 }
 
 static libspectrum_byte
 zxmmc_mmc_read( libspectrum_word port GCC_UNUSED, libspectrum_byte *attached )
 {
-  *attached = 0xff;
-
-  return current_card ? libspectrum_mmc_read( card ) : 0xff;
+  return xxxmmc_mmc_read( mmc_state, attached );
 }
 
 static void
 zxmmc_mmc_write( libspectrum_word port GCC_UNUSED, libspectrum_byte data )
 {
-  if( current_card ) libspectrum_mmc_write( card, data );
+  xxxmmc_mmc_write( mmc_state, data );
 }
 
 static void

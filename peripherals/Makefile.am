@@ -61,7 +61,8 @@ libfuse_la_SOURCES += \
                 peripherals/ide/simpleide.c \
                 peripherals/ide/zxatasp.c \
                 peripherals/ide/zxcf.c \
-                peripherals/ide/zxmmc.c
+                peripherals/ide/zxmmc.c \
+                peripherals/ide/xxxmmc.c
 
 if BUILD_SPECCYBOOT
 libfuse_la_SOURCES += peripherals/nic/enc28j60.c
@@ -115,6 +116,7 @@ noinst_HEADERS += \
                   peripherals/ide/zxatasp.h \
                   peripherals/ide/zxcf.h \
                   peripherals/ide/zxmmc.h \
+                  peripherals/ide/xxxmmc.h \
                   peripherals/flash/am29f010.h \
                   peripherals/nic/enc28j60.h \
                   peripherals/nic/w5100.h \

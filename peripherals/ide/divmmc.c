@@ -162,7 +162,8 @@ static void
 divmmc_reset( int hard_reset )
 {
   divxxx_reset( divmmc_state, hard_reset );
-  xxxmmc_reset( mmc_state );
+  if( hard_reset ) /* only reset SD/MMC card on powercycle */
+    xxxmmc_reset( mmc_state );
 }
 
 int

@@ -154,7 +154,6 @@ eject_fn_wrapper( void *context )
   xxxmmc_t *mmc = (xxxmmc_t *) context;
   libspectrum_mmc_eject( mmc->card );
   mmc->backing_attached = 0;
-  mmc->current_card = NULL;
   return LIBSPECTRUM_ERROR_NONE;
 }
 

@@ -27,6 +27,7 @@
 #include "movie.h"
 #include "peripherals/disk/disk.h"
 #include "peripherals/ide/zxcf.h"
+#include "peripherals/ide/xxxmmc.h"
 #include "pokefinder/pokemem.h"
 #include "rzx.h"
 #include "psg.h"
@@ -352,6 +353,31 @@ filesystem_tests( void )
     libspectrum_mmc_eject( card );
     libspectrum_mmc_free( card );
     assert( filesystem.opens == filesystem.closes );
+    /* Exercise the shared backend without other devices sharing SPI ports. */
+    {
+      xxxmmc_t *mmc;
+      char *setting = NULL;
+      libspectrum_byte attached;
+      static const unsigned char cmd0[] = { 0x40, 0, 0, 0, 0, 0x95 };
+      assert( !xxxmmc_init( &mmc, &setting,
+                             UI_MENU_ITEM_MEDIA_IDE_DIVMMC_EJECT ) );
+      assert( !xxxmmc_insert( mmc, &setting, "media/card.hdf" ) );
+      xxxmmc_card_select( mmc, MMC_CARD_1, 1 );
+      for( int replacement = 0; replacement < 2; replacement++ ) {
+        if( replacement ) {
+          assert( !xxxmmc_eject_authorized( mmc, &setting, 0 ) );
+          assert( !xxxmmc_insert( mmc, &setting, "media/card.hdf" ) );
+        }
+        /* CMD0 must return R1 idle, including after replacement without CS. */
+        for( size_t i = 0; i < sizeof(cmd0); i++ )
+          xxxmmc_mmc_write( mmc, cmd0[i] );
+        assert( xxxmmc_mmc_read( mmc, &attached ) == 0x01 );
+        assert( attached == 0xff );
+      }
+      assert( !xxxmmc_eject_authorized( mmc, &setting, 0 ) );
+      xxxmmc_free( mmc );
+      assert( filesystem.opens == filesystem.closes );
+    }
     settings_current.divmmc_enabled = 1;
     periph_update();
     assert( fuse_host_insert_mass_storage( PERIPH_TYPE_DIVMMC,

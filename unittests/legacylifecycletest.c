@@ -16,6 +16,8 @@
 #include "memory.h"
 #include "spectrum.h"
 #include "snapshot.h"
+#include "rzx.h"
+#include "sound.h"
 #include "z80/z80.h"
 #include "settings.h"
 #include "ui/ui.h"
@@ -152,6 +154,7 @@ frame_callback( libspectrum_dword when, int type, void *data )
   frame_callback_fired++;
   assert( fuse_run_frame() == FUSE_RUN_BUSY );
   assert( fuse_run_tstates( 0 ) == FUSE_RUN_BUSY );
+  assert( fuse_host_set_paused( 1 ) == FUSE_HOST_OPERATION_BUSY );
   assert( fuse_legacy_execute( &status ) == 1 && status == 73 );
   assert( fuse_legacy_prepare( 0, NULL ) == FUSE_INIT_BUSY );
   fuse_shutdown(); /* Active dispatch must retain the session. */
@@ -256,6 +259,281 @@ check_frame_contract( int argc, char **argv, int shutdown_only )
   assert( !fuse_emulation_unpause() );
   assert( !fuse_legacy_execute( &status ) && !status );
   assert( fuse_run_frame() == FUSE_RUN_NOT_READY );
+  fuse_shutdown();
+  check_closed();
+}
+
+extern int null_ui_debugger_activate_calls;
+
+static void
+check_host_pause( int argc, char **argv )
+{
+  const fuse_host_operation_result ok = FUSE_HOST_OPERATION_OK;
+  int audio;
+  libspectrum_dword before;
+
+  assert( fuse_host_set_paused( 1 ) == FUSE_HOST_OPERATION_NOT_READY );
+  assert( fuse_legacy_prepare( argc, argv ) == FUSE_INIT_READY );
+  audio = settings_current.sound;
+  assert( !!sound_enabled == audio );
+  assert( fuse_host_set_paused( -1 ) == FUSE_HOST_OPERATION_INVALID_ARGUMENT );
+  assert( fuse_host_set_paused( 0 ) == ok && !fuse_emulation_paused );
+
+  assert( !fuse_emulation_pause() );
+  assert( fuse_host_set_paused( 0 ) == ok && fuse_emulation_paused == 1 );
+  assert( fuse_host_set_paused( 1 ) == ok && fuse_emulation_paused == 2 );
+  assert( fuse_host_set_paused( 1 ) == ok && fuse_emulation_paused == 2 );
+  assert( fuse_host_set_paused( 0 ) == ok && fuse_emulation_paused == 1 );
+  assert( fuse_run_frame() == FUSE_RUN_PAUSED && !sound_enabled );
+  assert( !fuse_emulation_unpause() && !!sound_enabled == audio );
+
+  settings_current.competition_mode = 0;
+  assert( !rzx_start_recording( "host-pause.rzx", 0 ) && rzx_recording );
+  assert( fuse_host_set_paused( 1 ) == ok && rzx_recording && !sound_enabled );
+  before = tstates;
+  assert( fuse_run_frame() == FUSE_RUN_PAUSED && tstates == before );
+  assert( fuse_run_tstates( 1 ) == FUSE_RUN_PAUSED && tstates == before );
+  assert( fuse_host_set_paused( 0 ) == ok && !!sound_enabled == audio );
+  assert( !rzx_stop_recording() && !remove( "host-pause.rzx" ) );
+
+  settings_current.competition_mode = 1;
+  assert( !rzx_start_recording( "host-pause.rzx", 0 ) && rzx_recording );
+  assert( fuse_host_set_paused( 1 ) == ok && !rzx_recording && !sound_enabled );
+  assert( !remove( "host-pause.rzx" ) );
+  assert( fuse_host_set_paused( 0 ) == ok && !!sound_enabled == audio );
+  assert( !rzx_start_recording( "missing-directory/host-pause.rzx", 0 ) );
+  assert( fuse_host_set_paused( 1 ) == FUSE_HOST_OPERATION_MEDIA_ERROR );
+  assert( !rzx_recording && !sound_enabled );
+  assert( fuse_host_set_paused( 1 ) == ok && fuse_emulation_paused == 1 );
+  assert( fuse_run_frame() == FUSE_RUN_PAUSED );
+  assert( fuse_host_set_paused( 0 ) == ok && !!sound_enabled == audio );
+  assert( fuse_host_set_paused( 0 ) == ok && !fuse_emulation_paused );
+  assert( fuse_run_frame() == FUSE_RUN_COMPLETED );
+  fuse_shutdown();
+  assert( fuse_host_set_paused( 0 ) == FUSE_HOST_OPERATION_NOT_READY );
+  check_closed();
+}
+
+static void
+check_debugger_stop( int argc, char **argv )
+{
+  fuse_debugger_views *views;
+  processor registers;
+  libspectrum_dword before;
+  int status = -1;
+
+  assert( fuse_legacy_prepare( argc, argv ) == FUSE_INIT_READY );
+  /* INC A; JP 8000h. Continue must execute INC A exactly once, and the
+     permanent breakpoint must still catch the return to the same PC. */
+  writebyte_internal( 0x8000, 0x3c );
+  writebyte_internal( 0x8001, 0xc3 );
+  writebyte_internal( 0x8002, 0x00 );
+  writebyte_internal( 0x8003, 0x80 );
+  z80.pc.w = 0x8000; z80.af.b.h = 0x42; z80.iff1 = z80.iff2 = 0;
+  assert( !debugger_breakpoint_add_address( DEBUGGER_BREAKPOINT_TYPE_EXECUTE,
+           memory_source_any, 0, 0x8000, 0, DEBUGGER_BREAKPOINT_LIFE_PERMANENT, NULL ) );
+  before = tstates;
+  assert( fuse_run_frame() == FUSE_RUN_DEBUGGER_STOPPED );
+  assert( tstates == before && z80.af.b.h == 0x42 );
+  assert( fuse_host_debugger_copy_registers( &registers ) == FUSE_HOST_OPERATION_OK );
+  assert( registers.pc.w == 0x8000 && registers.af.b.h == 0x42 );
+  assert( fuse_run_tstates( 100 ) == FUSE_RUN_DEBUGGER_STOPPED );
+  assert( fuse_run_frame() == FUSE_RUN_DEBUGGER_STOPPED );
+  assert( tstates == before && z80.af.b.h == 0x42 );
+  assert( fuse_legacy_execute( &status ) && status == -1 );
+  assert( fuse_host_debugger_continue() == FUSE_HOST_OPERATION_OK );
+  assert( tstates == before && z80.af.b.h == 0x42 );
+  assert( fuse_run_tstates( 100 ) == FUSE_RUN_DEBUGGER_STOPPED );
+  assert( tstates == before + 14 && z80.pc.w == 0x8000 && z80.af.b.h == 0x43 );
+  assert( registers.af.b.h == 0x42 && !null_ui_debugger_activate_calls );
+  assert( fuse_host_debugger_command( "break 0x8001 if 1", NULL ) ==
+          FUSE_HOST_OPERATION_OK );
+  assert( fuse_host_debugger_copy_views( &views ) == FUSE_HOST_OPERATION_OK );
+  assert( views->breakpoint_count == 2 && views->page_count &&
+          views->event_count );
+  before = tstates;
+  assert( fuse_host_debugger_command( "exit 7", NULL ) ==
+          FUSE_HOST_OPERATION_OK );
+  assert( debugger_get_exit_code() == 7 );
+  assert( fuse_run_frame() == FUSE_RUN_EXITING );
+  assert( fuse_run_tstates( 100 ) == FUSE_RUN_EXITING );
+  assert( tstates == before && z80.pc.w == 0x8000 &&
+          !null_ui_debugger_activate_calls );
+  fuse_shutdown();
+  assert( views->breakpoints[1].condition || views->breakpoints[0].condition );
+  assert( *views->pages[0].source && *views->events[0].name );
+  fuse_debugger_views_free( views );
+  assert( fuse_host_debugger_continue() == FUSE_HOST_OPERATION_NOT_READY );
+  check_closed();
+}
+
+static void
+check_debugger_step( int argc, char **argv, int frame_edge )
+{
+  processor registers;
+  int status = -1;
+  libspectrum_dword before;
+
+  assert( fuse_legacy_prepare( argc, argv ) == FUSE_INIT_READY );
+  assert( fuse_host_debugger_step() == FUSE_HOST_OPERATION_NOT_READY );
+  z80.pc.w = 0x8000;
+  z80.sp.w = 0x9000;
+  z80.af.b.h = 0x42;
+  z80.iff1 = z80.iff2 = 0;
+  z80.im = 1;
+  writebyte_internal( 0x8000, frame_edge ? 0xfb : 0x3c ); /* EI or INC A */
+  writebyte_internal( 0x8001, frame_edge ? 0x00 : 0x76 ); /* NOP or HALT */
+  if( frame_edge ) tstates = machine_current->timings.tstates_per_frame - 4;
+  assert( !debugger_breakpoint_add_address( DEBUGGER_BREAKPOINT_TYPE_EXECUTE,
+           memory_source_any, 0, 0x8000, 0, DEBUGGER_BREAKPOINT_LIFE_ONESHOT, NULL ) );
+  assert( fuse_run_tstates( 1 ) == FUSE_RUN_DEBUGGER_STOPPED );
+  before = tstates;
+  assert( fuse_host_debugger_step() == FUSE_HOST_OPERATION_OK );
+  assert( z80.pc.w == 0x8000 && tstates == before );
+  assert( fuse_legacy_execute( &status ) && status == -1 );
+
+  if( frame_edge ) {
+    /* EI ends the frame, but the interrupt waits until after the NOP. */
+    assert( fuse_run_frame() == FUSE_RUN_COMPLETED );
+    assert( spectrum_get_frame_count() == 1 );
+    assert( fuse_run_tstates( 100 ) == FUSE_RUN_DEBUGGER_STOPPED );
+    assert( z80.pc.w == 0x8001 && z80.iff1 && z80.sp.w == 0x9000 );
+    assert( fuse_host_debugger_step() == FUSE_HOST_OPERATION_OK );
+    assert( fuse_run_tstates( 100 ) == FUSE_RUN_DEBUGGER_STOPPED );
+    assert( z80.pc.w == 0x0038 && !z80.iff1 && z80.sp.w == 0x8ffe );
+    assert( readbyte_internal( 0x8ffe ) == 0x02 && readbyte_internal( 0x8fff ) == 0x80 );
+  } else {
+    /* The budget ends after INC A, before the next pre-opcode check. */
+    assert( fuse_run_tstates( 1 ) == FUSE_RUN_COMPLETED );
+    assert( tstates == before + 4 && z80.af.b.h == 0x43 );
+    assert( fuse_run_frame() == FUSE_RUN_DEBUGGER_STOPPED );
+    assert( fuse_host_debugger_copy_registers( &registers ) == FUSE_HOST_OPERATION_OK );
+    assert( registers.pc.w == 0x8001 && !registers.halted );
+    assert( fuse_host_debugger_step() == FUSE_HOST_OPERATION_OK );
+    assert( fuse_run_tstates( 100 ) == FUSE_RUN_DEBUGGER_STOPPED );
+    assert( z80.pc.w == 0x8001 && z80.halted && tstates == before + 8 );
+    assert( fuse_host_debugger_step() == FUSE_HOST_OPERATION_OK );
+    assert( fuse_run_tstates( 100 ) == FUSE_RUN_DEBUGGER_STOPPED );
+    assert( z80.pc.w == 0x8001 && z80.halted && tstates == before + 12 );
+  }
+  assert( !null_ui_debugger_activate_calls );
+  fuse_shutdown();
+  check_closed();
+}
+
+static void
+check_debugger_other_stops( int argc, char **argv )
+{
+  libspectrum_dword before;
+  processor registers;
+  int event_code, address;
+  char instruction[40];
+  size_t length;
+
+  assert( fuse_legacy_prepare( argc, argv ) == FUSE_INIT_READY );
+  writebyte_internal( 0x8000, 0xd3 ); /* OUT (ff),A */
+  writebyte_internal( 0x8001, 0xff );
+  writebyte_internal( 0x8002, 0x00 );
+  writebyte_internal( 0x8003, 0x00 );
+  z80.pc.w = 0x8000;
+  z80.iff1 = z80.iff2 = 0;
+  before = tstates;
+  assert( fuse_host_debugger_break() == FUSE_HOST_OPERATION_OK );
+  assert( fuse_run_tstates( 100 ) == FUSE_RUN_DEBUGGER_STOPPED );
+  assert( tstates == before && z80.pc.w == 0x8000 );
+  assert( fuse_host_debugger_command( "disassemble 0x8123", &address ) ==
+          FUSE_HOST_OPERATION_OK );
+  assert( address == 0x8123 );
+  assert( fuse_host_debugger_disassemble( 0x8002, instruction,
+                                          sizeof( instruction ),
+                                          &length ) == FUSE_HOST_OPERATION_OK );
+  assert( length == 1 && !strcmp( instruction, "NOP" ) );
+  assert( fuse_host_debugger_command( "break port write", &address ) ==
+          FUSE_HOST_OPERATION_INVALID_ARGUMENT );
+  assert( address == -1 && fuse_run_frame() == FUSE_RUN_DEBUGGER_STOPPED );
+  assert( !debugger_breakpoint_add_port( DEBUGGER_BREAKPOINT_TYPE_PORT_WRITE,
+                                         0xff, 0xff, 0,
+                                         DEBUGGER_BREAKPOINT_LIFE_ONESHOT,
+                                         NULL ) );
+  assert( fuse_host_debugger_continue() == FUSE_HOST_OPERATION_OK );
+  assert( fuse_run_tstates( 100 ) == FUSE_RUN_DEBUGGER_STOPPED );
+  assert( fuse_host_debugger_copy_registers( &registers ) ==
+          FUSE_HOST_OPERATION_OK );
+  assert( registers.pc.w == 0x8002 );
+  assert( !debugger_breakpoint_add_time( DEBUGGER_BREAKPOINT_TYPE_TIME,
+                                         tstates + 4, 0,
+                                         DEBUGGER_BREAKPOINT_LIFE_ONESHOT,
+                                         NULL ) );
+  assert( fuse_host_debugger_continue() == FUSE_HOST_OPERATION_OK );
+  assert( fuse_run_tstates( 100 ) == FUSE_RUN_DEBUGGER_STOPPED );
+  assert( z80.pc.w == 0x8003 );
+  event_code = debugger_event_register( "test", "stop" );
+  assert( !debugger_breakpoint_add_event( DEBUGGER_BREAKPOINT_TYPE_EVENT,
+                                          "test", "stop", 0,
+                                          DEBUGGER_BREAKPOINT_LIFE_ONESHOT,
+                                          NULL ) );
+  assert( fuse_host_debugger_continue() == FUSE_HOST_OPERATION_OK );
+  debugger_event( event_code );
+  before = tstates;
+  assert( fuse_run_tstates( 100 ) == FUSE_RUN_DEBUGGER_STOPPED );
+  assert( tstates == before && z80.pc.w == 0x8003 &&
+          !null_ui_debugger_activate_calls );
+  assert( fuse_host_debugger_command( "step",
+                                      NULL ) == FUSE_HOST_OPERATION_OK );
+  assert( tstates == before && z80.pc.w == 0x8003 );
+  assert( fuse_run_tstates( 100 ) == FUSE_RUN_DEBUGGER_STOPPED &&
+          z80.pc.w == 0x8004 );
+  fuse_shutdown();
+  check_closed();
+}
+
+static void
+check_breakpoint_action_removal( int argc, char **argv )
+{
+  int event_code;
+  fuse_debugger_views *views;
+
+  assert( fuse_legacy_prepare( argc, argv ) == FUSE_INIT_READY );
+  z80.pc.w = 0x8000;
+  writebyte_internal( 0x8000, 0 );
+  assert( !debugger_breakpoint_add_address( DEBUGGER_BREAKPOINT_TYPE_EXECUTE,
+                                            memory_source_any, 0, 0x8000, 0,
+                                            DEBUGGER_BREAKPOINT_LIFE_ONESHOT,
+                                            NULL ) );
+  assert( !debugger_breakpoint_add_address( DEBUGGER_BREAKPOINT_TYPE_EXECUTE,
+                                            memory_source_any, 0, 0x8000, 0,
+                                            DEBUGGER_BREAKPOINT_LIFE_PERMANENT,
+                                            NULL ) );
+  assert( !debugger_breakpoint_add_address( DEBUGGER_BREAKPOINT_TYPE_EXECUTE,
+                                            memory_source_any, 0, 0x8000, 0,
+                                            DEBUGGER_BREAKPOINT_LIFE_ONESHOT,
+                                            NULL ) );
+  assert( !debugger_breakpoint_set_commands( 1, "delete 1\ndelete 2" ) );
+  assert( !debugger_breakpoint_set_commands( 2, "set 0x9000 2" ) );
+  assert( !debugger_breakpoint_set_commands( 3, "set 0x9000 3\ncontinue" ) );
+  assert( fuse_run_tstates( 1 ) == FUSE_RUN_COMPLETED );
+  assert( z80.pc.w == 0x8001 && readbyte_internal( 0x9000 ) == 3 );
+  assert( !debugger_breakpoints );
+
+  event_code = debugger_event_register( "test", "action-removal" );
+  assert( !debugger_breakpoint_add_event( DEBUGGER_BREAKPOINT_TYPE_EVENT,
+                                          "test", "action-removal", 0,
+                                          DEBUGGER_BREAKPOINT_LIFE_ONESHOT,
+                                          NULL ) );
+  assert( !debugger_breakpoint_add_event( DEBUGGER_BREAKPOINT_TYPE_EVENT,
+                                          "test", "action-removal", 0,
+                                          DEBUGGER_BREAKPOINT_LIFE_PERMANENT,
+                                          NULL ) );
+  assert( !debugger_breakpoint_set_commands( 4, "delete\nbreak 0x8001" ) );
+  assert( !debugger_breakpoint_set_commands( 5, "set 0x9000 5" ) );
+  debugger_event( event_code );
+  assert( fuse_run_tstates( 1 ) == FUSE_RUN_DEBUGGER_STOPPED );
+  assert( readbyte_internal( 0x9000 ) == 3 );
+  assert( fuse_host_debugger_copy_views( &views ) == FUSE_HOST_OPERATION_OK );
+  assert( views->breakpoint_count == 1 && views->breakpoints[0].id == 1 );
+  assert( views->breakpoints[0].type == DEBUGGER_BREAKPOINT_TYPE_EXECUTE );
+  assert( views->breakpoints[0].value.address.offset == 0x8001 );
+  fuse_debugger_views_free( views );
   fuse_shutdown();
   check_closed();
 }
@@ -510,8 +788,19 @@ legacy_lifecycle_test( int argc, char **argv )
     make_budget_rzx( argv[2], argv[3] );
   } else if( !strcmp( argv[1], "budget-contract" ) ) {
     check_budget_contract( argc - 1, argv + 1 );
+  } else if( !strcmp( argv[1], "debugger-stop" ) ) {
+    check_debugger_stop( argc - 1, argv + 1 );
+  } else if( !strcmp( argv[1], "debugger-other-stops" ) ) {
+    check_debugger_other_stops( argc - 1, argv + 1 );
+  } else if( !strcmp( argv[1], "breakpoint-action-removal" ) ) {
+    check_breakpoint_action_removal( argc - 1, argv + 1 );
+  } else if( !strcmp( argv[1], "debugger-step" ) ||
+             !strcmp( argv[1], "debugger-step-frame" ) ) {
+    check_debugger_step( argc - 1, argv + 1, !strcmp( argv[1], "debugger-step-frame" ) );
   } else if( !strncmp( argv[1], "budgets", 7 ) ) {
     check_budget_run( argc - 1, argv + 1, argv[1] );
+  } else if( !strcmp( argv[1], "host-pause" ) ) {
+    check_host_pause( argc - 1, argv + 1 );
   } else if( !strcmp( argv[1], "frame-contract" ) ||
       !strcmp( argv[1], "frame-shutdown" ) ) {
     check_frame_contract( argc - 1, argv + 1,

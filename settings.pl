@@ -28,6 +28,7 @@ use Fuse;
 sub hashline ($) { '#line ', $_[0] + 1, '"', __FILE__, "\"\n" }
 
 my %options;
+my $runtime_options_path = splice @ARGV, 1, 1;
 
 while(<>) {
 
@@ -98,10 +99,14 @@ print hashline( __LINE__ ), << 'CODE';
 #include "machine.h"
 #include "i18n.h"
 #include "settings.h"
+#if defined FUSE_SETTINGS_CODEC || defined FUSE_LEGACY_SETTINGS
+#include "settings-file-internal.h"
+#endif
 #include "spectrum.h"
 #include "ui/ui.h"
 #include "utils.h"
 
+#ifdef FUSE_LEGACY_SETTINGS
 /* The name of our configuration file */
 #ifdef WIN32
 #define CONFIG_FILE_NAME "fuse.cfg"
@@ -111,6 +116,7 @@ print hashline( __LINE__ ), << 'CODE';
 #define FALLBACK_CONFIG_FILE_NAME ".fuserc"
 #endif				/* #ifdef WIN32 */
 
+#elif !defined FUSE_SETTINGS_CODEC
 /* The current settings of options, etc */
 settings_info settings_current;
 
@@ -135,18 +141,16 @@ print hashline( __LINE__ ), << 'CODE';
   /* show_version */ 0,
 };
 
-static int read_config_file( settings_info *settings );
+#endif /* FUSE_LEGACY_SETTINGS */
 
-#ifdef HAVE_LIB_XML2
-static int parse_xml( xmlDocPtr doc, settings_info *settings );
-#else				/* #ifdef HAVE_LIB_XML2 */
-static int parse_ini( utils_file *file, settings_info *settings );
-#endif				/* #ifdef HAVE_LIB_XML2 */
+#ifdef FUSE_LEGACY_SETTINGS
+static int read_config_file( settings_info *settings );
 
 static int settings_command_line( settings_info *settings, int *first_arg,
 				  int argc, char **argv );
 
-static void settings_copy_internal( settings_info *dest, settings_info *src );
+#elif !defined FUSE_SETTINGS_CODEC
+/* Core-owned settings lifetime, independent of preference loading. */
 
 /* Called on emulator startup */
 /* Acquire owned values without application configuration/CLI policy. */
@@ -157,6 +161,14 @@ settings_init_defaults( void )
   settings_defaults( &settings_current );
 }
 
+/* Fill the settings structure with sensible defaults */
+void settings_defaults( settings_info *settings )
+{
+  settings_replace( settings, &settings_default );
+}
+#endif /* FUSE_LEGACY_SETTINGS */
+
+#ifdef FUSE_LEGACY_SETTINGS
 int
 settings_init( int *first_arg, int argc, char **argv )
 {
@@ -188,12 +200,6 @@ failed:
   return error;
 }
 
-/* Fill the settings structure with sensible defaults */
-void settings_defaults( settings_info *settings )
-{
-  settings_copy_internal( settings, &settings_default );
-}
-
 int
 settings_read_config( settings_info *settings )
 {
@@ -217,50 +223,78 @@ open_config_file( const char *cfgdir, char *path )
   return compat_file_open( path, COMPAT_FILE_READ );
 }
 
-#ifdef HAVE_LIB_XML2
-
-/* Read options from the config file (if libxml2 is available) */
-
 static int
 read_config_file( settings_info *settings )
 {
-  const char *cfgdir; char path[ PATH_MAX ];
+  const char *cfgdir = compat_get_config_path();
+  char path[ PATH_MAX ];
+  compat_fd fd;
+
+  if( !cfgdir ) return 1;
+  fd = open_config_file( cfgdir, path );
+  if( fd == COMPAT_FILE_OPEN_FAILED ) return 0;
+  if( settings_file_load_fd( path, fd, settings ) )
+    ui_error( UI_ERROR_WARNING,
+              "ignoring unrecognised config file '%s'; using defaults", path );
+  return 0;
+}
+
+int
+settings_write_config( settings_info *settings )
+{
+  const char *cfgdir = compat_get_config_path();
+  char path[ PATH_MAX ];
+  if( !cfgdir ) return 1;
+  snprintf( path, sizeof( path ), "%s/%s", cfgdir, CONFIG_FILE_NAME );
+#ifdef HAVE_LIB_XML2
+  /* Preserve the legacy XML writer's ignored write-result convention. */
+  (void)settings_file_save( path, settings );
+  return 0;
+#else
+  return settings_file_save( path, settings );
+#endif
+}
+#endif /* FUSE_LEGACY_SETTINGS */
+
+#ifdef FUSE_SETTINGS_CODEC
+int
+settings_file_load( const char *path, settings_info *settings )
+{
+  compat_fd fd;
+  if( !path || !*path || !settings ) return 1;
+  fd = compat_file_open( path, COMPAT_FILE_READ );
+  if( fd == COMPAT_FILE_OPEN_FAILED ) return 1;
+  return settings_file_load_fd( path, fd, settings );
+}
+
+#ifdef HAVE_LIB_XML2
+static int parse_xml( xmlDocPtr doc, settings_info *settings );
+
+int
+settings_file_load_fd( const char *path, compat_fd fd, settings_info *settings )
+{
   settings_info new_settings;
   utils_file file;
   int read_error;
-  compat_fd fd;
   xmlDocPtr doc;
 
-  cfgdir = compat_get_config_path(); if( !cfgdir ) return 1;
-  fd = open_config_file( cfgdir, path );
-  if( fd == COMPAT_FILE_OPEN_FAILED ) return 0;
-
   memset( &new_settings, 0, sizeof( new_settings ) );
-  settings_copy_internal( &new_settings, settings );
+  settings_replace( &new_settings, settings );
 
   utils_file_init( &file, path );
   read_error = utils_read_fd( fd, path, &file );
   doc = read_error || file.length > INT_MAX ? NULL :
     xmlReadMemory( (const char *)file.buffer, (int)file.length, path, NULL, 0 );
   utils_close_file( &file );
-  if( !doc ) {
+  if( !doc || parse_xml( doc, &new_settings ) ) {
+    if( doc ) xmlFreeDoc( doc );
     settings_free( &new_settings );
-    ui_error( UI_ERROR_WARNING,
-              "ignoring unrecognised config file '%s'; using defaults", path );
-    return 0;
-  }
-
-  if( parse_xml( doc, &new_settings ) ) {
-    xmlFreeDoc( doc );
-    settings_free( &new_settings );
-    ui_error( UI_ERROR_WARNING,
-              "ignoring unrecognised config file '%s'; using defaults", path );
-    return 0;
+    return 1;
   }
 
   xmlFreeDoc( doc );
 
-  settings_copy_internal( settings, &new_settings );
+  settings_replace( settings, &new_settings );
   settings_free( &new_settings );
 
   return 0;
@@ -400,17 +434,16 @@ print hashline( __LINE__ ), << 'CODE';
 }
 
 int
-settings_write_config( settings_info *settings )
+settings_file_save( const char *path, const settings_info *settings )
 {
-  const char *cfgdir; char path[ PATH_MAX ], buffer[80];
+  char buffer[80];
+  int error = 1;
 
   xmlDocPtr doc; xmlNodePtr root;
   xmlChar *output = NULL;
   int output_length = 0;
 
-  cfgdir = compat_get_config_path(); if( !cfgdir ) return 1;
-
-  snprintf( path, PATH_MAX, "%s/%s", cfgdir, CONFIG_FILE_NAME );
+  if( !path || !*path || !settings ) return 1;
 
   /* Create the XML document */
   doc = xmlNewDoc( (const xmlChar*)"1.0" );
@@ -449,59 +482,42 @@ CODE
 
   xmlDocDumpFormatMemory( doc, &output, &output_length, 1 );
   if( output ) {
-    /* Retain the legacy ignored write-result convention, but use the effective
-       filesystem instead of letting libxml reopen a native pathname. */
-    (void)utils_write_file( path, output, (size_t)output_length );
+    error = utils_write_file( path, output, (size_t)output_length );
     xmlFree( output );
   }
 
   xmlFreeDoc( doc );
 
-  return 0;
+  return error;
 }
 
 #else				/* #ifdef HAVE_LIB_XML2 */
 
 /* Read options from the config file as ini file (if libxml2 is not available) */
 
-static int
-read_config_file( settings_info *settings )
+static int parse_ini( utils_file *file, settings_info *settings );
+
+int
+settings_file_load_fd( const char *path, compat_fd fd, settings_info *settings )
 {
-  const char *cfgdir; char path[ PATH_MAX ];
   int error;
   settings_info new_settings;
-
   utils_file file;
-  compat_fd fd;
-
-  cfgdir = compat_get_config_path(); if( !cfgdir ) return 1;
-  fd = open_config_file( cfgdir, path );
-  if( fd == COMPAT_FILE_OPEN_FAILED ) return 0;
 
   memset( &new_settings, 0, sizeof( new_settings ) );
-  settings_copy_internal( &new_settings, settings );
+  settings_replace( &new_settings, settings );
 
   utils_file_init( &file, path );
   error = utils_read_fd( fd, path, &file );
-  if( error ) {
+  if( error || parse_ini( &file, &new_settings ) ) {
     utils_close_file( &file );
     settings_free( &new_settings );
-    ui_error( UI_ERROR_WARNING,
-              "ignoring unrecognised config file '%s'; using defaults", path );
-    return 0;
-  }
-
-  if( parse_ini( &file, &new_settings ) ) {
-    utils_close_file( &file );
-    settings_free( &new_settings );
-    ui_error( UI_ERROR_WARNING,
-              "ignoring unrecognised config file '%s'; using defaults", path );
-    return 0;
+    return 1;
   }
 
   utils_close_file( &file );
 
-  settings_copy_internal( settings, &new_settings );
+  settings_replace( settings, &new_settings );
   settings_free( &new_settings );
 
   return 0;
@@ -677,17 +693,12 @@ settings_numeric_write( compat_fd doc, const char* name, int config )
 }
 
 int
-settings_write_config( settings_info *settings )
+settings_file_save( const char *path, const settings_info *settings )
 {
-  const char *cfgdir; char path[ PATH_MAX ];
-
   compat_fd doc;
 
-  cfgdir = compat_get_config_path(); if( !cfgdir ) return 1;
-
-  snprintf( path, PATH_MAX, "%s/%s", cfgdir, CONFIG_FILE_NAME );
-
-  doc = compat_file_open( path, 1 );
+  if( !path || !*path || !settings ) return 1;
+  doc = compat_file_open( path, COMPAT_FILE_WRITE );
   if( doc == COMPAT_FILE_OPEN_FAILED ) {
     ui_error( UI_ERROR_ERROR, "couldn't open `%s' for writing: %s\n",
 	      path, strerror( errno ) );
@@ -732,9 +743,7 @@ CODE
 
   print hashline( __LINE__ ), << 'CODE';
 
-  compat_file_close( doc );
-
-  return 0;
+  return compat_file_close( doc ) ? 1 : 0;
 error:
   compat_file_close( doc );
 
@@ -743,6 +752,9 @@ error:
 
 #endif				/* #ifdef HAVE_LIB_XML2 */
 
+#endif /* FUSE_SETTINGS_CODEC */
+
+#ifdef FUSE_LEGACY_SETTINGS
 /* Read options from the command line */
 static int
 settings_command_line( settings_info *settings, int *first_arg,
@@ -980,9 +992,10 @@ print hashline( __LINE__ ), << 'CODE';
   return 0;
 }
 
-/* Copy one settings object to another */
-static void
-settings_copy_internal( settings_info *dest, settings_info *src )
+#elif !defined FUSE_SETTINGS_CODEC
+/* Replace an initialized settings object with an owned copy. */
+void
+settings_replace( settings_info *dest, const settings_info *src )
 {
   settings_free( dest );
 
@@ -1008,10 +1021,97 @@ print hashline( __LINE__ ), << 'CODE';
 }
 
 /* Copy one settings object to another */
+int
+settings_equal( const settings_info *a, const settings_info *b )
+{
+  if( a->show_help != b->show_help || a->show_version != b->show_version )
+    return 0;
+CODE
+
+foreach my $name ( sort keys %options ) {
+  my $type = $options{$name}->{type};
+  if( $type eq 'string' ) {
+    print "  if( a->$name != b->$name &&\n";
+    print "      ( !a->$name || !b->$name || strcmp( a->$name, b->$name ) ) ) return 0;\n";
+  } elsif( $type ne 'null' ) {
+    print "  if( a->$name != b->$name ) return 0;\n";
+  }
+}
+
+print hashline( __LINE__ ), << 'CODE';
+  return 1;
+}
+
+CODE
+
+# Runtime settings are the fields edited by the legacy options dialogs.
+# Read the union across frontends; presentation fields remain adapter-owned.
+open my $runtime_options, '<', $runtime_options_path or die "Cannot read runtime options: $!";
+my ( %runtime, %peripheral, @dialog_fields );
+while( <$runtime_options> ) {
+  @dialog_fields = () if /^\s*$/;
+  if( /^Postcheck,\s*periph_postcheck/ ) {
+    $peripheral{$_} = 1 for @dialog_fields;
+  }
+  next unless /^(Checkbox|Entry|Combo),[^,]*,\s*(\w+)\s*,[^,]*(?:,\s*([^,\r\n]*))?/;
+  my ( $kind, $field, $values ) = ( $1, $2, $3 );
+  push @dialog_fields, $field;
+  $runtime{$field}{kind} = $kind;
+  if( $kind eq 'Combo' ) {
+    for my $value ( split /\|/, $values ) {
+      $value =~ s/^\*//;
+      $runtime{$field}{values}{$value} = 1;
+    }
+  }
+}
+close $runtime_options;
+
+print << 'CODE';
+int
+settings_check_runtime( const settings_info *candidate, int legacy,
+                        int *update_peripherals, int *rom_only )
+{
+  settings_info comparison = *candidate;
+  *update_peripherals = 0;
+CODE
+for my $field ( sort grep { /^rom_/ } keys %options ) {
+  print "  if( ( !candidate->$field || !*candidate->$field ) &&\n";
+  print "      candidate->$field != settings_current.$field ) return 0;\n";
+  print "  comparison.$field = settings_current.$field;\n";
+}
+print << 'CODE';
+  *rom_only = settings_equal( &comparison, &settings_current );
+  comparison.start_machine = settings_current.start_machine;
+CODE
+for my $field ( sort keys %runtime ) {
+  my $kind = $runtime{$field}{kind};
+  my $adapter = $field =~ /^(full_screen|statusbar|autosave_settings)$/;
+  print "  if( legacy ) {\n" if $adapter;
+  if( $kind eq 'Checkbox' ) {
+    print "  if( candidate->$field != settings_current.$field &&\n";
+    print "      candidate->$field != 0 && candidate->$field != 1 ) return 0;\n";
+  } elsif( $kind eq 'Combo' ) {
+    my @values = sort keys %{ $runtime{$field}{values} };
+    my $valid = join ' && ', map { "strcmp( candidate->$field, \"$_\" )" } @values;
+    print "  if( !legacy && candidate->$field && ( $valid ) &&\n";
+    print "      ( !settings_current.$field || strcmp( candidate->$field, settings_current.$field ) ) ) return 0;\n";
+  } elsif( $field eq 'frame_rate' || $field eq 'emulation_speed' ) {
+    print "  if( !legacy && candidate->$field != settings_current.$field && candidate->$field < 1 ) return 0;\n";
+  }
+  if( $peripheral{$field} ) {
+    print "  if( candidate->$field != settings_current.$field ) *update_peripherals = 1;\n";
+  }
+  print "  comparison.$field = settings_current.$field;\n";
+  print "  }\n" if $adapter;
+}
+print << 'CODE';
+  return settings_equal( &comparison, &settings_current );
+}
+
 void settings_copy( settings_info *dest, settings_info *src )
 {
   settings_defaults( dest );
-  settings_copy_internal( dest, src );
+  settings_replace( dest, src );
 }
 
 char **
@@ -1111,15 +1211,17 @@ print hashline( __LINE__ ), << 'CODE';
   return 0;
 }
 
+int
+settings_current_is_owned( void )
+{
+  return settings_current_owned;
+}
+
 void
-settings_end( int save )
+settings_dispose_current( void )
 {
   if( !settings_current_owned ) return;
   settings_current_owned = 0;
-
-  if( save && settings_current.autosave_settings )
-    settings_write_config( &settings_current );
-
   settings_free( &settings_current );
 }
 
@@ -1138,5 +1240,6 @@ settings_register_startup( void (*end_fn)( void ) )
                             ARRAY_SIZE( dependencies ), NULL, NULL,
                             end_fn );
 }
+#endif /* FUSE_LEGACY_SETTINGS */
 
 CODE

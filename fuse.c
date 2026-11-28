@@ -95,6 +95,7 @@ void win32_ayplayer_show_for( int turbosound );
 #include "peripherals/ula.h"
 #include "peripherals/usource.h"
 #include "phantom_typist.h"
+#include "pokefinder/pokefinder.h"
 #include "pokefinder/pokemem.h"
 #include "profile.h"
 #include "psg.h"
@@ -110,8 +111,8 @@ void win32_ayplayer_show_for( int turbosound );
 #include "timer/timer.h"
 #include "ui/scaler/scaler.h"
 #include "ui/ui.h"
-#include "ui/uimedia.h"
-#ifdef UI_NULL
+#include "peripherals/disk/drive.h"
+#ifdef ENABLE_INTERNAL_TESTS
 #include "unittests/unittests.h"
 #endif
 #include "utils.h"
@@ -126,6 +127,7 @@ int fuse_exiting;
 
 /* Is Spectrum emulation currently paused, and if so, how many times? */
 int fuse_emulation_paused;
+static int host_pause_requested;
 
 /* The creator information we'll store in file formats that support this */
 libspectrum_creator *fuse_creator;
@@ -133,8 +135,11 @@ libspectrum_creator *fuse_creator;
 /* The earliest version of libspectrum we need */
 static const char * const LIBSPECTRUM_MIN_VERSION = "0.5.0";
 
-/* Context for the display startup routine */
-static display_startup_context display_context;
+/* The selected UI may rewrite the application's argument list. */
+typedef struct {
+  int *argc;
+  char ***argv;
+} display_startup_context;
 
 typedef enum legacy_phase {
   LEGACY_FRESH, LEGACY_STARTING, LEGACY_READY, LEGACY_RUNNING,
@@ -145,10 +150,12 @@ typedef enum legacy_phase {
 static struct {
   legacy_phase phase;
   int manager_started;
-  int save_settings;
   /* Hungarian Windows edition: the application runner restores the last
      session at startup and saves it at exit; split core lifecycles don't. */
   int app_session;
+  int ui_owned;
+  int (*write_settings)( settings_info *settings );
+  int autosave_settings;
   int execution_started;
   int xml_owned;
   int libspectrum_owned;
@@ -180,7 +187,8 @@ fuse_budget_interrupt( void )
 }
 
 static void fuse_settings_end( void );
-static int fuse_init( int argc, char **argv, const fuse_host_config *config );
+static int fuse_init( int argc, char **argv, const fuse_host_config *config,
+                      const settings_info *settings, int (*load_settings)( int *, int, char ** ) );
 
 static void creator_register_startup( void );
 
@@ -195,12 +203,13 @@ static int do_start_files( fuse_start_files *start_files );
 static int start_files_given( const fuse_start_files *start_files );
 static int fuse_app_session_wanted( void );
 static void fuse_app_session_start( const fuse_start_files *start_files );
-static void fuse_app_session_end( void );
 
 static int fuse_end(void);
 
 fuse_init_result
-fuse_legacy_prepare( int argc, char **argv )
+fuse_engine_prepare_legacy( int argc, char **argv,
+                            int (*load)( int *, int, char ** ),
+                            int (*write)( settings_info * ), int autosave )
 {
   int i;
   fuse_init_result result;
@@ -220,7 +229,11 @@ fuse_legacy_prepare( int argc, char **argv )
   legacy_ownership.previous_error_function = libspectrum_error_function;
   legacy_ownership.callback_owned = 1;
 
-  if(fuse_init(argc,argv,NULL)) {
+  legacy_ownership.write_settings = write;
+  /* Like automatic preference saving, the last-session restore/save belongs
+     to the application runner */
+  legacy_ownership.app_session = autosave;
+  if( fuse_init( argc, argv, NULL, NULL, load ) ) {
     fprintf(stderr,"%s: error initialising -- giving up!\n", fuse_progname);
     fuse_end();
     return FUSE_INIT_FAILED;
@@ -233,6 +246,50 @@ fuse_legacy_prepare( int argc, char **argv )
     return result;
   }
 
+  legacy_ownership.autosave_settings = autosave;
+  legacy_ownership.phase = LEGACY_READY;
+  return FUSE_INIT_READY;
+}
+
+/* These fields request startup actions, not machine configuration. Some
+   devices consume them during reset, even without legacy argument parsing. */
+static int
+settings_request_startup_actions( const settings_info *s )
+{
+  return s->snapshot || s->tape_file || s->record_file || s->playback_file ||
+         s->opusdisk_file || s->plus3disk_file || s->plusddisk_file ||
+         s->didaktik80disk_file || s->discipledisk_file || s->betadisk_file ||
+         s->dck_file || s->if2_file || s->mdr_file || s->mdr_file2 ||
+         s->mdr_file3 || s->mdr_file4 || s->mdr_file5 || s->mdr_file6 ||
+         s->mdr_file7 || s->mdr_file8 || s->simpleide_master_file ||
+         s->simpleide_slave_file || s->zxatasp_master_file ||
+         s->zxatasp_slave_file || s->zxcf_pri_file || s->divide_master_file ||
+         s->divide_slave_file || s->divmmc_file || s->zxmmc_file ||
+         s->rs232_rx || s->rs232_tx || s->snet || s->debugger_command;
+}
+
+static fuse_init_result
+prepare_host( const fuse_host_config *config, const settings_info *settings,
+              const fuse_host_resources *resources )
+{
+  if( legacy_ownership.phase == LEGACY_CLOSED ) return FUSE_INIT_CLOSED;
+  if( legacy_ownership.phase != LEGACY_FRESH ) return FUSE_INIT_BUSY;
+  if( ( !config && !settings ) || !resources || !resources->acquire_rom ||
+      ( settings && ( !settings->start_machine || !*settings->start_machine ||
+                      !settings->start_scaler_mode ||
+                      settings_request_startup_actions( settings ) ) ) )
+    return FUSE_INIT_INVALID_ARGUMENT;
+
+  legacy_ownership.phase = LEGACY_STARTING;
+  legacy_ownership.previous_error_function = libspectrum_error_function;
+  legacy_ownership.callback_owned = 1;
+  fuse_host_begin_resources( resources );
+  fuse_engine_set_host_diagnostics( config );
+
+  if( fuse_init( 0, NULL, config, settings, NULL ) || legacy_ownership.resource_failed ) {
+    fuse_end();
+    return FUSE_INIT_FAILED;
+  }
   legacy_ownership.phase = LEGACY_READY;
   return FUSE_INIT_READY;
 }
@@ -241,22 +298,14 @@ fuse_init_result
 fuse_host_prepare( const fuse_host_config *config,
                    const fuse_host_resources *resources )
 {
-  if( legacy_ownership.phase == LEGACY_CLOSED ) return FUSE_INIT_CLOSED;
-  if( legacy_ownership.phase != LEGACY_FRESH ) return FUSE_INIT_BUSY;
-  if( !config || !resources || !resources->acquire_rom )
-    return FUSE_INIT_INVALID_ARGUMENT;
+  return prepare_host( config, NULL, resources );
+}
 
-  legacy_ownership.phase = LEGACY_STARTING;
-  legacy_ownership.previous_error_function = libspectrum_error_function;
-  legacy_ownership.callback_owned = 1;
-  fuse_host_begin_resources( resources );
-
-  if( fuse_init( 0, NULL, config ) || legacy_ownership.resource_failed ) {
-    fuse_end();
-    return FUSE_INIT_FAILED;
-  }
-  legacy_ownership.phase = LEGACY_READY;
-  return FUSE_INIT_READY;
+fuse_init_result
+fuse_host_prepare_settings( const settings_info *settings,
+                            const fuse_host_resources *resources )
+{
+  return prepare_host( NULL, settings, resources );
 }
 
 void
@@ -276,6 +325,7 @@ fuse_engine_check_operation( void )
       legacy_ownership.phase == LEGACY_STOPPING ) return FUSE_HOST_OPERATION_BUSY;
   if( legacy_ownership.phase != LEGACY_READY ) return FUSE_HOST_OPERATION_NOT_READY;
   if( fuse_exiting ) return FUSE_HOST_OPERATION_EXITING;
+  if( fuse_host_quit_pending() ) return FUSE_HOST_OPERATION_BUSY;
   return FUSE_HOST_OPERATION_OK;
 }
 
@@ -310,57 +360,100 @@ fuse_engine_end_operation( void )
   legacy_ownership.phase = LEGACY_READY;
 }
 
-int
-fuse_legacy_main( int argc, char **argv )
+void
+fuse_engine_write_settings( void )
 {
-  int r = 1;
-
-  /* Like automatic preference saving, the last-session restore/save belongs
-     to the application runner. Only claim it for a fresh attempt. */
-  if( legacy_ownership.phase == LEGACY_FRESH ) legacy_ownership.app_session = 1;
-
-  switch( fuse_legacy_prepare( argc, argv ) ) {
-  case FUSE_INIT_READY:
-    /* Automatic preference persistence belongs to the application wrapper,
-       not to core preparation or ordinary resource disposal. */
-    legacy_ownership.save_settings = 1;
-    if( fuse_legacy_execute( &r ) ) r = 1;
-    /* After the automation result, before shutdown and settings saving */
-    fuse_app_session_end();
-    fuse_shutdown();
-    return r;
-  case FUSE_INIT_HELP:
-  case FUSE_INIT_VERSION:
-    return 0;
-  case FUSE_INIT_BUSY:
-  case FUSE_INIT_CLOSED:
-    fprintf( stderr, "Fuse legacy runner supports only one session attempt\n" );
-    return 1;
-  case FUSE_INIT_INVALID_ARGUMENT:
-    legacy_ownership.app_session = 0;   /* The attempt was not consumed */
-    fprintf( stderr, "Invalid Fuse legacy startup arguments\n" );
-    return 1;
-  case FUSE_INIT_FAILED:
-    return 1;
-  }
-  return 1;
+  if( legacy_ownership.write_settings )
+    legacy_ownership.write_settings( &settings_current );
 }
 
-/* One legacy dispatch iteration. Keep the CPU batch and all due events
-   together: a frame event also delivers its interrupt and runs the RZX, input
-   and UI companions before control returns here. This is not necessarily one
-   instruction or one frame, and callbacks may block. Session limits are
-   observed after dispatch; result finalization stays in the legacy runner. */
-static void
-fuse_dispatch_once( const libspectrum_dword *deadline )
+/* Only the continuous runner opts in, for the duration of a dispatch. */
+static int pump_frame_ui;
+
+int
+fuse_engine_pumps_frame_ui( void )
 {
-  z80_do_opcodes_until( deadline );
-  event_do_events();
+  return pump_frame_ui;
+}
+
+/* The owner thread owns a single pending decision and process-wide IDs. */
+static fuse_decision_owner decision_owner;
+static fuse_media_decision_id decision_sequence;
+
+fuse_decision_owner
+fuse_engine_pending_decision( void )
+{
+  return decision_owner;
+}
+
+fuse_media_decision_id
+fuse_engine_request_decision( fuse_decision_owner owner )
+{
+  if( decision_owner != FUSE_DECISION_NONE )
+    return decision_owner == owner ? decision_sequence : 0;
+  if( ++decision_sequence == 0 ) ++decision_sequence;
+  decision_owner = owner;
+  return decision_sequence;
+}
+
+fuse_host_operation_result
+fuse_engine_validate_decision( fuse_decision_owner owner, fuse_media_decision_id id,
+                               fuse_media_decision_choice choice, const char *path,
+                               int save_requires_path )
+{
+  if( !id || id != decision_sequence || decision_owner != owner )
+    return FUSE_HOST_OPERATION_STALE;
+  switch( choice ) {
+  case FUSE_MEDIA_DECISION_SAVE:
+    if( path ? !*path : save_requires_path ) return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
+    break;
+  case FUSE_MEDIA_DECISION_CANCEL:
+  case FUSE_MEDIA_DECISION_DISCARD:
+    if( path ) return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
+    break;
+  default:
+    return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
+  }
+  return FUSE_HOST_OPERATION_OK;
+}
+
+void
+fuse_engine_retire_decision( fuse_decision_owner owner )
+{
+  if( decision_owner == owner ) decision_owner = FUSE_DECISION_NONE;
+}
+
+static void
+fuse_check_execution_limits( void )
+{
 #ifdef ENABLE_AUTOMATION
   if( automation_active() &&
       automation_frame_limit_reached( spectrum_get_frame_count() ) )
     fuse_exiting = 1;
 #endif
+}
+
+static void
+fuse_dispatch_legacy_batch( void )
+{
+  pump_frame_ui = 1;
+  z80_do_opcodes();
+  event_do_events();
+  pump_frame_ui = 0;
+  fuse_check_execution_limits();
+}
+
+static void
+fuse_dispatch_host_batch( const libspectrum_dword *deadline )
+{
+  debugger_host_set_context( 1 );
+  debugger_host_run_batch( deadline );
+  /* Return at the breakpoint without dispatching any more emulated work. */
+  if( !debugger_host_stopped() ) {
+    event_do_events();
+    fuse_check_execution_limits();
+  }
+  debugger_host_set_context( 0 );
 }
 
 /* Host turns and the legacy runner share one automation session. Resuming
@@ -386,17 +479,20 @@ fuse_run_frame( void )
       legacy_ownership.phase == LEGACY_STOPPING ) return FUSE_RUN_BUSY;
   if( legacy_ownership.phase != LEGACY_READY ) return FUSE_RUN_NOT_READY;
   if( fuse_exiting ) return FUSE_RUN_EXITING;
+  if( decision_owner != FUSE_DECISION_NONE ) return FUSE_RUN_NEEDS_DECISION;
+  if( debugger_host_stopped() ) return FUSE_RUN_DEBUGGER_STOPPED;
   if( fuse_emulation_paused ) return FUSE_RUN_PAUSED;
 
   legacy_ownership.phase = LEGACY_RUNNING;
   fuse_execution_start();
   spectrum_frame_dispatch_complete = 0;
   do {
-    fuse_dispatch_once( NULL );
-  } while( !fuse_exiting && !fuse_emulation_paused &&
+    fuse_dispatch_host_batch( NULL );
+  } while( !fuse_exiting && !debugger_host_stopped() && !fuse_emulation_paused &&
            !spectrum_frame_dispatch_complete );
 
   result = fuse_exiting ? FUSE_RUN_EXITING :
+           debugger_host_stopped() ? FUSE_RUN_DEBUGGER_STOPPED :
            fuse_emulation_paused ? FUSE_RUN_PAUSED :
                                    FUSE_RUN_COMPLETED;
   legacy_ownership.phase = LEGACY_READY;
@@ -417,6 +513,8 @@ fuse_run_tstates( unsigned long budget )
   if( !budget || budget > 0x7fffffffUL || tstates >= 0x7fffffffUL )
     return FUSE_RUN_INVALID_ARGUMENT;
   if( fuse_exiting ) return FUSE_RUN_EXITING;
+  if( decision_owner != FUSE_DECISION_NONE ) return FUSE_RUN_NEEDS_DECISION;
+  if( debugger_host_stopped() ) return FUSE_RUN_DEBUGGER_STOPPED;
   if( fuse_emulation_paused ) return FUSE_RUN_PAUSED;
 
   legacy_ownership.phase = LEGACY_RUNNING;
@@ -437,8 +535,8 @@ fuse_run_tstates( unsigned long budget )
       ( remaining < 0x7fffffffUL - tstates ? remaining :
                                             0x7fffffffUL - tstates );
     legacy_budget.rebased = 0;
-    fuse_dispatch_once( &legacy_budget.deadline );
-    if( legacy_budget.interrupted ) break;
+    fuse_dispatch_host_batch( &legacy_budget.deadline );
+    if( legacy_budget.interrupted || debugger_host_stopped() ) break;
     elapsed = (int64_t)tstates - before + legacy_budget.rebased;
     if( elapsed < 0 ) {
       legacy_budget.interrupted = 1;
@@ -452,6 +550,7 @@ fuse_run_tstates( unsigned long budget )
   } while( remaining && !fuse_exiting && !fuse_emulation_paused );
 
   result = fuse_exiting ? FUSE_RUN_EXITING :
+           debugger_host_stopped() ? FUSE_RUN_DEBUGGER_STOPPED :
            legacy_budget.interrupted ? FUSE_RUN_INTERRUPTED :
            fuse_emulation_paused ? FUSE_RUN_PAUSED :
                                    FUSE_RUN_COMPLETED;
@@ -464,13 +563,14 @@ int
 fuse_legacy_execute( int *exit_status )
 {
   int r;
-  if( legacy_ownership.phase != LEGACY_READY || !exit_status ) return 1;
+  if( legacy_ownership.phase != LEGACY_READY || !exit_status ||
+      decision_owner != FUSE_DECISION_NONE || debugger_host_pending() ) return 1;
   legacy_ownership.phase = LEGACY_RUNNING;
 #ifdef FUSE_STARTUP_TEST
   fuse_startup_test_running();
 #endif
 
-#ifdef UI_NULL
+#ifdef ENABLE_INTERNAL_TESTS
   if( settings_current.unittests ) {
     r = unittests_run();
   } else
@@ -478,7 +578,7 @@ fuse_legacy_execute( int *exit_status )
   {
     fuse_execution_start();
     while( !fuse_exiting ) {
-      fuse_dispatch_once( NULL );
+      fuse_dispatch_legacy_batch();
     }
     r = debugger_get_exit_code();
 #ifdef ENABLE_AUTOMATION
@@ -526,7 +626,11 @@ libspectrum_register_startup( void )
 static void
 fuse_settings_end( void )
 {
-  settings_end( legacy_ownership.save_settings );
+  if( legacy_ownership.autosave_settings && settings_current.autosave_settings ) {
+    legacy_ownership.autosave_settings = 0;
+    fuse_engine_write_settings();
+  }
+  settings_dispose_current();
 }
 
 static int
@@ -583,14 +687,43 @@ setuid_register_startup( void )
                             NULL );
 }
 
+static void
+fuse_ui_end( void )
+{
+  if( legacy_ownership.ui_owned ) {
+    legacy_ownership.ui_owned = 0;
+    ui_end();
+  }
+  display_ui_initialised = 0;
+}
+
+/* Keep desktop startup order without giving the renderer UI ownership. */
 static int
-run_startup_manager( int *argc, char ***argv )
+fuse_display_startup( void *context )
+{
+  display_startup_context *ui = context;
+
+  /* A host supplies a ready frontend and does not transfer its ownership. */
+  if( ui ) {
+    if( FUSE_STARTUP_FAIL( "display.ui" ) || ui_init( ui->argc, ui->argv ) )
+      return 1;
+    legacy_ownership.ui_owned = 1;
+  }
+
+  if( display_init() || FUSE_STARTUP_FAIL( "display.ready" ) ) {
+    fuse_ui_end();
+    display_end();
+    return 1;
+  }
+
+  return 0;
+}
+
+static int
+run_startup_manager( display_startup_context *ui GCC_UNUSED )
 {
   startup_manager_init();
   legacy_ownership.manager_started = 1;
-
-  display_context.argc = argc;
-  display_context.argv = argv;
 
   /* Get every module to register its init function */
   ay_register_startup();
@@ -600,7 +733,10 @@ run_startup_manager( int *argc, char ***argv )
   debugger_register_startup();
   didaktik80_register_startup();
   disciple_register_startup();
-  display_register_startup( &display_context );
+#ifndef GEKKO
+  startup_manager_register_no_dependencies( STARTUP_MANAGER_MODULE_DISPLAY,
+                                            fuse_display_startup, ui, NULL );
+#endif
   divide_register_startup();
   divmmc_register_startup();
   event_register_startup();
@@ -653,11 +789,12 @@ run_startup_manager( int *argc, char ***argv )
 }
 
 static int
-fuse_init( int argc, char **argv, const fuse_host_config *config )
+fuse_init( int argc, char **argv, const fuse_host_config *config,
+           const settings_info *settings, int (*load_settings)( int *, int, char ** ) )
 {
   int error, first_arg = 0;
-  static char adapter_program[] = "fuse";
-  static char *adapter_argv[] = { adapter_program, NULL };
+  display_startup_context desktop = { &argc, &argv };
+  display_startup_context *ui = load_settings ? &desktop : NULL;
   char *start_scaler;
   fuse_start_files start_files = { 0 };
 
@@ -673,29 +810,29 @@ fuse_init( int argc, char **argv, const fuse_host_config *config )
   
   libspectrum_error_function = ui_libspectrum_error;
 
-  /* Selected adapters may require argv even without application CLI policy. */
-  if( config ) {
-    argc = 1;
-    argv = adapter_argv;
-  }
-
 #ifdef GEKKO
   /* On the Wii, init the display first so we have a way of outputting
      messages */
-  if( display_init(&argc,&argv) ) return 1;
+  if( fuse_display_startup( ui ) ) return 1;
 #endif
 
   /* Config parsing can initialize XML before its manager registration runs. */
-  if( config ) {
+  if( !load_settings ) {
     settings_init_defaults();
-    fuse_engine_apply_config( config );
+    if( settings ) {
+      settings_replace( &settings_current, settings );
+      settings_current.show_help = settings_current.show_version = 0;
+      settings_current.unittests = 0;
+    } else {
+      fuse_engine_apply_config( config );
+    }
   } else {
     legacy_ownership.xml_owned = 1;
-    if( settings_init( &first_arg, argc, argv ) ) return 1;
+    if( load_settings( &first_arg, argc, argv ) ) return 1;
   }
-#ifndef UI_NULL
+#ifndef ENABLE_INTERNAL_TESTS
   if( settings_current.unittests ) {
-    fprintf( stderr, "--unittests is available only with the null UI\n" );
+    fprintf( stderr, "--unittests is not enabled in this build\n" );
     return 1;
   }
 #endif
@@ -713,9 +850,9 @@ fuse_init( int argc, char **argv, const fuse_host_config *config )
 
   start_scaler = utils_safe_strdup( settings_current.start_scaler_mode );
 
-  if( !config ) fuse_show_copyright();
+  if( load_settings ) fuse_show_copyright();
 
-  error = run_startup_manager( &argc, &argv );
+  error = run_startup_manager( ui );
   if( error ) goto cleanup;
 
   error = machine_select_id( settings_current.start_machine );
@@ -729,7 +866,7 @@ fuse_init( int argc, char **argv, const fuse_host_config *config )
   if( error ) goto cleanup;
 
   fuse_start_files_init( &start_files );
-  error = config ? 0 : parse_nonoption_args( argc, argv, first_arg, &start_files );
+  error = load_settings ? parse_nonoption_args( argc, argv, first_arg, &start_files ) : 0;
   if( !error ) error = do_start_files( &start_files );
   if( !error ) fuse_app_session_start( &start_files );
   fuse_start_files_end( &start_files );
@@ -740,11 +877,12 @@ fuse_init( int argc, char **argv, const fuse_host_config *config )
   }
 
   /* Must do this after all subsytems are initialised */
-  if( !config ) debugger_command_evaluate( settings_current.debugger_command );
+  if( load_settings ) debugger_command_evaluate( settings_current.debugger_command );
 
   if( ui_mouse_present ) ui_mouse_grabbed = ui_mouse_grab( 1 );
 
   fuse_emulation_paused = 0;
+  host_pause_requested = 0;
   movie_init();
 
 #ifdef FUSE_TEST_BUILD
@@ -919,9 +1057,10 @@ static void fuse_show_help( void )
 }
 
 /* Stop all activities associated with actual Spectrum emulation */
-int fuse_emulation_pause(void)
+static int
+emulation_pause( int complete_on_error )
 {
-  int error, was_paused;
+  int error = 0, was_paused;
 
   /* If we were already paused, just return. In any case, increment
      the pause count */
@@ -932,14 +1071,21 @@ int fuse_emulation_pause(void)
   /* Stop recording any competition mode RZX file */
   if( rzx_recording && rzx_competition_mode ) {
     ui_error( UI_ERROR_INFO, "Stopping competition mode RZX recording" );
-    error = rzx_stop_recording(); if( error ) return error;
+    error = rzx_stop_recording();
+    if( error && !complete_on_error ) return error;
   }
       
   /* If we had sound enabled (and hence doing the speed regulation),
      turn it off */
   sound_pause();
 
-  return 0;
+  return error;
+}
+
+int
+fuse_emulation_pause( void )
+{
+  return emulation_pause( 0 );
 }
 
 /* Restart emulation activities */
@@ -960,6 +1106,25 @@ int fuse_emulation_unpause(void)
   error = timer_estimate_reset(); if( error ) return error;
 
   return 0;
+}
+
+fuse_host_operation_result
+fuse_host_set_paused( int paused )
+{
+  fuse_host_operation_result result = fuse_engine_check_operation();
+  if( result != FUSE_HOST_OPERATION_OK ) return result;
+  if( paused != 0 && paused != 1 ) return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
+  if( paused == host_pause_requested ) return FUSE_HOST_OPERATION_OK;
+
+  fuse_engine_begin_operation();
+  host_pause_requested = paused;
+  if( paused ) {
+    if( emulation_pause( 1 ) ) result = FUSE_HOST_OPERATION_MEDIA_ERROR;
+  } else {
+    if( fuse_emulation_unpause() ) result = FUSE_HOST_OPERATION_FAILED;
+  }
+  fuse_engine_end_operation();
+  return result;
 }
 
 /* Make 'best guesses' as to what to do with non-option arguments */
@@ -1376,8 +1541,8 @@ fuse_app_session_start( const fuse_start_files *start_files )
 }
 
 /* At the exit, before shutdown */
-static void
-fuse_app_session_end( void )
+void
+fuse_engine_app_session_end( void )
 {
   if( !fuse_app_session_wanted() ) return;
 
@@ -1395,6 +1560,12 @@ static int fuse_end(void)
   /* Internal unwind/emergency cleanup may end STARTING/RUNNING; the ordinary
      shutdown entry deliberately cannot. Disarm before invoking callbacks. */
   legacy_ownership.phase = LEGACY_STOPPING;
+  fuse_host_clear_quit();
+  fuse_mass_storage_cancel_pending();
+  snapshot_cancel_pending();
+  rzx_cancel_pending();
+  rzx_cancel_pending_recording();
+  pokefinder_end();
 
   movie_stop();
   /* Active trainer restoration needs live machine memory/maps. */
@@ -1408,8 +1579,9 @@ static int fuse_end(void)
   fuse_settings_end();
 
   periph_end();
+  fuse_ui_end();
   display_end();
-  ui_media_drive_end();
+  disk_drive_end();
   module_end();
   svg_capture_end();
 #ifdef ENABLE_AUTOMATION
@@ -1426,13 +1598,15 @@ static int fuse_end(void)
     legacy_ownership.libspectrum_owned = 0;
     libspectrum_end();
   }
-  legacy_ownership.save_settings = 0;
   legacy_ownership.app_session = 0;
+  legacy_ownership.autosave_settings = 0;
+  legacy_ownership.write_settings = NULL;
   if( legacy_ownership.callback_owned ) {
     legacy_ownership.callback_owned = 0;
     libspectrum_error_function = legacy_ownership.previous_error_function;
     legacy_ownership.previous_error_function = NULL;
   }
+  fuse_engine_set_host_diagnostics( NULL );
   fuse_host_end_resources();
   legacy_ownership.phase = LEGACY_CLOSED;
 

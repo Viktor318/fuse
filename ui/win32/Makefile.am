@@ -23,7 +23,8 @@
 if UI_WIN32
 
 fuse_SOURCES += ui/win32/win32main.c
-libfuselegacy_la_SOURCES += $(ui_win32_files)
+FUSE_UI_SOURCES += $(ui_win32_files)
+FUSE_UI_BACKEND_CFILES += $(ui_win32_cfiles)
 
 BUILT_SOURCES += $(ui_win32_built)
 
@@ -34,61 +35,63 @@ endif
 
 CLEANFILES += $(ui_win32_built)
 
-ui_win32_files = \
-                 ui/win32/about.c \
+ui_win32_files = $(ui_win32_cfiles) \
                  ui/win32/about.h \
+                 ui/win32/ayplayer.h \
+                 ui/win32/binary.h \
+                 ui/win32/browse.h \
+                 ui/win32/debugger.h \
+                 ui/win32/hyperlinks.h \
+                 ui/win32/infobox.h \
+                 ui/win32/memorybrowser.h \
+                 ui/win32/picture.h \
+                 ui/win32/pokefinder.h \
+                 ui/win32/pokemem.h \
+                 ui/win32/rollback.h \
+                 ui/win32/roms.h \
+                 ui/win32/select_template.h \
+                 ui/win32/soundsettings.h \
+                 ui/win32/win32_fullscreen_layout.h \
+                 ui/win32/win32internals.h \
+                 ui/win32/win32joystick.h \
+                 ui/win32/win32text.h \
+                 ui/win32/winstate.h
+
+ui_win32_cfiles = \
+                 ui/win32/about.c \
+                 ui/win32/aymixer.c \
                  ui/win32/ayplayer.c \
                  ui/win32/ayplaylist.c \
-                 ui/win32/aymixer.c \
-                 ui/win32/tsmixer.c \
-                 ui/win32/soundsettings.c \
-                 ui/win32/soundsettings.h \
-                 ui/win32/winstate.c \
-                 ui/win32/winstate.h \
-                 ui/win32/ayplayer.h \
                  ui/win32/binary.c \
-                 ui/win32/binary.h \
                  ui/win32/browse.c \
-                 ui/win32/browse.h \
                  ui/win32/confirm.c \
                  ui/win32/debugger.c \
-                 ui/win32/debugger.h \
-                 ui/win32/fileselector.c \
                  ui/display_timing.c \
+                 ui/win32/fileselector.c \
                  ui/win32/hyperlinks.c \
-                 ui/win32/hyperlinks.h \
                  ui/win32/infobox.c \
-                 ui/win32/infobox.h \
                  ui/win32/keysyms.c \
                  ui/win32/memorybrowser.c \
-                 ui/win32/memorybrowser.h \
                  ui/win32/menu_data.c \
                  ui/win32/options.c \
                  ui/win32/picture.c \
-                 ui/win32/recentfiles.c \
-                 ui/win32/picture.h \
                  ui/win32/pokefinder.c \
-                 ui/win32/pokefinder.h \
                  ui/win32/pokemem.c \
-                 ui/win32/pokemem.h \
+                 ui/win32/recentfiles.c \
                  ui/win32/rollback.c \
-                 ui/win32/rollback.h \
                  ui/win32/roms.c \
-                 ui/win32/roms.h \
-                 ui/win32/select_template.h \
+                 ui/win32/soundsettings.c \
                  ui/win32/statusbar.c \
+                 ui/win32/tsmixer.c \
                  ui/win32/win32_fullscreen_layout.c \
-                 ui/win32/win32_fullscreen_layout.h \
                  ui/win32/win32display.c \
-                 ui/win32/win32internals.h \
-                 ui/win32/win32joystick.c \
-                 ui/win32/win32joystick.h \
                  ui/win32/win32i18n.c \
+                 ui/win32/win32joystick.c \
                  ui/win32/win32keyboard.c \
-                 ui/win32/win32text.c \
-                 ui/win32/win32text.h \
                  ui/win32/win32mouse.c \
-                 ui/win32/win32ui.c
+                 ui/win32/win32text.c \
+                 ui/win32/win32ui.c \
+                 ui/win32/winstate.c
 
 ui_win32_rc_files = \
                  ui/win32/about.rc \

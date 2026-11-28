@@ -27,14 +27,63 @@ bin_PROGRAMS = fuse
 noinst_PROGRAMS =
 check_PROGRAMS =
 
-# Configured, UI-bound legacy engine; no installed library or SDK.
-noinst_LTLIBRARIES = libfuselegacy.la
+# Configured common engine; the final executable supplies UI hooks.
+noinst_LTLIBRARIES = libfuse.la
+# Keep replaceable common services separate from the selected backend.
+FUSE_UI_ENTRY_CFILES = ui.c
+FUSE_UI_MENU_CFILES = menu.c
+FUSE_UI_MEDIA_CFILES = uimedia.c
+FUSE_UI_SETTINGS_CFILES = settings-legacy.c settings-file.c
+FUSE_UI_COMMON_CFILES = $(FUSE_UI_ENTRY_CFILES) $(FUSE_UI_MENU_CFILES) \
+                       $(FUSE_UI_MEDIA_CFILES) $(FUSE_UI_SETTINGS_CFILES)
+FUSE_UI_BACKEND_CFILES =
+FUSE_UI_CFILES = $(FUSE_UI_COMMON_CFILES) $(FUSE_UI_BACKEND_CFILES)
+FUSE_UI_SOURCES = $(FUSE_UI_COMMON_CFILES)
+FUSE_UI_ENTRY_OBJECTS = $(FUSE_UI_ENTRY_CFILES:.c=.$(OBJEXT))
+FUSE_UI_MENU_OBJECTS = $(FUSE_UI_MENU_CFILES:.c=.$(OBJEXT))
+FUSE_UI_MEDIA_OBJECTS = $(FUSE_UI_MEDIA_CFILES:.c=.$(OBJEXT))
+FUSE_UI_SETTINGS_OBJECTS = $(FUSE_UI_SETTINGS_CFILES:.c=.$(OBJEXT))
+FUSE_UI_BACKEND_OBJECTS = $(FUSE_UI_BACKEND_CFILES:.c=.$(OBJEXT))
+settings-legacy.$(OBJEXT) settings-file.$(OBJEXT): settings.c settings.h
+EXTRA_fuse_SOURCES =
+FUSE_UI_LIBS = $(GTK_LIBS) $(X_LIBS)
+FUSE_UI_LINK = $(FUSE_UI_OBJECTS) $(FUSE_UI_LIBS)
 fuse_SOURCES = fuse-main.c
+if UI_GTK
+# Automake owns the toolkit-specific compilation; engine flags stay toolkit-free.
+noinst_LTLIBRARIES += libfuse-ui.la
+libfuse_ui_la_SOURCES = $(FUSE_UI_SOURCES)
+libfuse_ui_la_CPPFLAGS = $(AM_CPPFLAGS) $(GTK_CFLAGS)
+libfuse_ui_la-settings-legacy.lo libfuse_ui_la-settings-file.lo: settings.c settings.h
+FUSE_UI_OBJECTS = $(libfuse_ui_la_OBJECTS)
+FUSE_UI_ADAPTER_OBJECTS = $(FUSE_UI_OBJECTS)
+else
+fuse_SOURCES += $(FUSE_UI_SOURCES)
+FUSE_UI_OBJECTS = $(FUSE_UI_CFILES:.c=.$(OBJEXT))
+FUSE_UI_ADAPTER_OBJECTS =
+endif
 FUSE_APP_LIBS =
-fuse_LDADD = libfuselegacy.la $(FUSE_APP_LIBS)
-fuse_DEPENDENCIES = libfuselegacy.la
+fuse_LDADD = $(FUSE_UI_ADAPTER_OBJECTS) libfuse.la $(FUSE_UI_LIBS) $(FUSE_APP_LIBS)
+fuse_DEPENDENCIES = libfuse.la $(FUSE_UI_ADAPTER_OBJECTS)
 
-libfuselegacy_la_SOURCES = display.c \
+if ENABLE_LUA_HOST
+bin_PROGRAMS += fuse-lua
+fuse_lua_SOURCES = \
+  automation/lua-host.c \
+  automation/lua-host-internal.h \
+  automation/lua-common.c \
+  automation/lua-bindings.c \
+  automation/lua-resources.c \
+  automation/lua-run.c \
+  automation/lua-results.c \
+  automation/lua-options.c \
+  $(FUSE_UI_SOURCES)
+fuse_lua_CPPFLAGS = $(AM_CPPFLAGS) $(LUA_CFLAGS)
+fuse_lua_LDADD = libfuse.la $(FUSE_UI_LIBS) $(FUSE_APP_LIBS) $(LUA_LIBS)
+fuse_lua_DEPENDENCIES = libfuse.la
+endif
+
+libfuse_la_SOURCES = display.c \
 	display_border.c \
 	display_dirty.c \
 	display_internal.h \
@@ -56,7 +105,6 @@ libfuselegacy_la_SOURCES = display.c \
 	machine.c \
 	memory_pages.c \
 	mempool.c \
-	menu.c \
 	movie.c \
 	module.c \
 	periph.c \
@@ -111,28 +159,24 @@ libfuselegacy_la_SOURCES = display.c \
 	tape_record.c \
 	tape_traps.c \
 	unittests/tape.c \
-	ui.c \
 	uidisplay.c \
-	uimedia.c \
 	utils.c \
 	utils_string.c
 
-FUSE_LEGACY_LIBS = \
+FUSE_CORE_LIBS = \
              $(PTHREAD_LIBS) \
              $(LIBSPECTRUM_LIBS) \
-             $(GTK_LIBS) \
              $(GLIB_LIBS) \
              $(PNG_LIBS) \
-             $(X_LIBS) \
              $(XML_LIBS)
 
 if USE_SDL2
-FUSE_LEGACY_LIBS += $(SDL2_LIBS)
+FUSE_CORE_LIBS += $(SDL2_LIBS)
 endif
 
 LEGACY_ENGINE_OBJECTS = $(SOUND_LIBADD) $(TIMER_LIBADD) $(LEGACY_SCALER_OBJECTS)
-libfuselegacy_la_LIBADD = $(LEGACY_ENGINE_OBJECTS) $(FUSE_LEGACY_LIBS)
-libfuselegacy_la_DEPENDENCIES = $(LEGACY_ENGINE_OBJECTS)
+libfuse_la_LIBADD = $(LEGACY_ENGINE_OBJECTS) $(FUSE_CORE_LIBS)
+libfuse_la_DEPENDENCIES = $(LEGACY_ENGINE_OBJECTS)
 
 if EMSCRIPTEN
 fuse_LDFLAGS = -sUSE_SDL=2 -sASYNCIFY
@@ -152,25 +196,24 @@ clean-local:
 	-rm -rf emscripten-data emscripten-data.stamp
 endif
 
-EXTRA_libfuselegacy_la_SOURCES =
+EXTRA_libfuse_la_SOURCES =
 
 BUILT_SOURCES = options.h settings.c settings.h
 
 # Rebuild even sources without config.h when the assertion policy changes.
-$(fuse_OBJECTS) $(libfuselegacy_la_OBJECTS) $(SOUND_LIBADD) $(TIMER_LIBADD): config.h
+$(fuse_OBJECTS) $(fuse_lua_OBJECTS) $(libfuse_la_OBJECTS) $(FUSE_UI_OBJECTS) $(SOUND_LIBADD) $(TIMER_LIBADD): config.h
 
-settings.c: settings.pl settings.dat
-	$(AM_V_GEN)$(PERL) -I$(srcdir)/perl $(srcdir)/settings.pl $(srcdir)/settings.dat > $@.tmp && mv $@.tmp $@
+settings.c: settings.pl settings.dat ui/options.dat
+	$(AM_V_GEN)$(PERL) -I$(srcdir)/perl $(srcdir)/settings.pl $(srcdir)/settings.dat $(srcdir)/ui/options.dat > $@.tmp && mv $@.tmp $@
 
 settings.h: settings-header.pl settings.dat
 	$(AM_V_GEN)$(PERL) -I$(srcdir)/perl $(srcdir)/settings-header.pl $(srcdir)/settings.dat > $@.tmp && mv $@.tmp $@
 
-options.h: $(srcdir)/perl/cpp-perl.pl config.h $(srcdir)/ui/@OPTIONS_DIR@/options-header.pl $(srcdir)/ui/options.dat $(srcdir)/perl/Fuse.pm $(srcdir)/perl/Fuse/Dialog.pm
-	$(AM_V_GEN)$(PERL) $(srcdir)/perl/cpp-perl.pl config.h $(srcdir)/ui/options.dat | $(PERL) -I$(srcdir)/perl $(srcdir)/ui/@OPTIONS_DIR@/options-header.pl - public > $@.tmp && mv $@.tmp $@
+options.h: $(srcdir)/perl/cpp-perl.pl config.h $(srcdir)/ui/null/options-header.pl $(srcdir)/ui/options.dat $(srcdir)/perl/Fuse.pm $(srcdir)/perl/Fuse/Dialog.pm
+	$(AM_V_GEN)$(PERL) $(srcdir)/perl/cpp-perl.pl config.h $(srcdir)/ui/options.dat | $(PERL) -I$(srcdir)/perl $(srcdir)/ui/null/options-header.pl - > $@.tmp && mv $@.tmp $@
 
 AM_CPPFLAGS = \
               $(GLIB_CFLAGS) \
-              $(GTK_CFLAGS) \
               $(LIBSPECTRUM_CFLAGS) \
               $(XML_CFLAGS) \
               -DFUSEDATADIR="\"${pkgdatadir}\"" \
@@ -183,10 +226,19 @@ endif
 AM_CFLAGS = $(WARN_CFLAGS) $(PTHREAD_CFLAGS)
 
 noinst_HEADERS = bitmap.h \
+	settings-file.h \
+	settings-file-internal.h \
 	compat.h \
 	display.h \
 	event.h \
 	fuse.h \
+	fuse-host.h \
+	fuse-host-debugger.h \
+	fuse-host-input.h \
+	fuse-host-settings.h \
+	fuse-host-media.h \
+	fuse-host-memory.h \
+	fuse-peripheral.h \
 	fuse-internal.h \
 	fuse-disk.h \
 	fuse-tape.h \
@@ -288,14 +340,14 @@ DISTCLEANFILES =
 
 pkgdata_DATA =
 
-if UI_NULL
+if ENABLE_INTERNAL_TESTS
 test: z80/coretest unittests/displaytest
 	z80/coretest $(srcdir)/z80/tests/tests.in > z80/tests.actual
 	cmp z80/tests.actual $(srcdir)/z80/tests/tests.expected
 	./unittests/displaytest
 else
 test:
-	@echo "SKIP: internal unit tests require a null-UI build"
+	@echo "SKIP: internal unit tests are disabled in this build"
 endif
 
 metrics:
@@ -308,9 +360,10 @@ check-metrics:
 # Special objects retain their recipes (notably the two scaler data sizes).
 .PHONY: print-legacy-engine-inputs
 print-legacy-engine-inputs:
-	@printf '%s\n' 'Sources:' $(libfuselegacy_la_SOURCES) \
+	@printf '%s\n' 'Sources:' $(libfuse_la_SOURCES) \
+	  'Selected adapter objects:' $(FUSE_UI_OBJECTS) \
 	  'Special objects:' $(LEGACY_ENGINE_OBJECTS) \
-	  'External link flags:' '$(FUSE_LEGACY_LIBS)'
+	  'External link flags:' '$(FUSE_CORE_LIBS)'
 
 .PHONY: metrics check-metrics check-sfifo check-coreaudio
 .PHONY: install-win32 install-win32-strip dist-win32 dist-win32-dir \
@@ -322,7 +375,7 @@ if COMPAT_WIN32
 
 fuse_LDFLAGS = -mwindows
 fuse_SOURCES += windres.rc
-FUSE_LEGACY_LIBS += -lcomctl32 -lwinmm -lole32 -lgdiplus
+FUSE_CORE_LIBS += -lcomctl32 -lwinmm -lole32 -lgdiplus
 FUSE_APP_LIBS += windres.o
 fuse_DEPENDENCIES += windres.o
 
@@ -360,7 +413,7 @@ include ui/xlib/Makefile.am
 include unittests/Makefile.am
 include z80/Makefile.am
 
-if UI_NULL
+if ENABLE_INTERNAL_TESTS
 check-local: $(LIFECYCLE_CHECK_TARGETS) $(INPUT_CHECK_TARGETS) check-widget-utf8 $(AUDIO_CHECK_TARGETS) fuse unittests/displaytest unittests/sdl2displaytest unittests/sdl2scalerstatetest unittests/sdl2joysticktest unittests/sdl2mousetest unittests/win32fullscreentest unittests/palcompositetest unittests/scalerexpandtest z80/coretest
 	@test -e $(top_builddir)/roms || ln -sf "$(abs_top_srcdir)/roms" $(top_builddir)/roms
 	FUSE_TEST_SRCDIR="$(abs_top_srcdir)" $(top_builddir)/fuse --unittests
@@ -379,5 +432,5 @@ endif
 	cmp $(top_builddir)/z80/tests.actual $(srcdir)/z80/tests/tests.expected
 else
 check-local: $(LIFECYCLE_CHECK_TARGETS) $(INPUT_CHECK_TARGETS) check-widget-utf8 $(AUDIO_CHECK_TARGETS)
-	@echo "SKIP: internal unit tests require a null-UI build"
+	@echo "SKIP: internal unit tests are disabled in this build"
 endif

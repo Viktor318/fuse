@@ -32,6 +32,7 @@
 #include "basic_text.h"
 #include "event.h"
 #include "fuse.h"
+#include "fuse-engine.h"
 #include "menu.h"
 #include "recent_files.h"
 
@@ -154,23 +155,10 @@ MENU_CALLBACK( menu_file_savebasicastext )
 
 MENU_CALLBACK( menu_file_recording_insertsnapshot )
 {
-  libspectrum_snap *snap;
-  libspectrum_error error;
-
   if( !rzx_recording ) return;
 
   ui_widget_finish();
-
-  libspectrum_rzx_stop_input( rzx );
-
-  snap = libspectrum_snap_alloc();
-
-  error = snapshot_copy_to( snap );
-  if( error ) { libspectrum_snap_free( snap ); return; }
-
-  libspectrum_rzx_add_snap( rzx, snap, 0 );
-
-  libspectrum_rzx_start_input( rzx, tstates );
+  rzx_insert_snapshot();
 }
 
 MENU_CALLBACK( menu_file_recording_rollback )
@@ -517,7 +505,7 @@ MENU_CALLBACK( menu_media_tape_rewind )
 MENU_CALLBACK( menu_media_tape_clear )
 {
   ui_widget_finish();
-  tape_close();
+  ui_tape_close();
 }
 
 MENU_CALLBACK( menu_media_tape_write )
@@ -579,7 +567,7 @@ MENU_CALLBACK_WITH_ACTION( menu_media_insert_new )
 {
   int which, type;
   fuse_disk_controller controller;
-  ui_media_drive_info_t *drive;
+  disk_drive_info_t *drive;
   
   ui_widget_finish();
 
@@ -593,10 +581,10 @@ MENU_CALLBACK_WITH_ACTION( menu_media_insert_new )
     break;
   default:
     if( !menu_disk_controller( type, &controller ) ) return;
-    drive = ui_media_drive_find( controller, which );
+    drive = disk_drive_find( controller, which );
     if( !drive )
       return;
-    ui_media_drive_insert( drive, NULL, 0 );
+    disk_drive_insert( drive, NULL, 0 );
     break;
   }
 }
@@ -607,7 +595,7 @@ MENU_CALLBACK_WITH_ACTION( menu_media_insert )
   char title[80];
   int which, type;
   fuse_disk_controller controller;
-  ui_media_drive_info_t *drive = NULL;
+  disk_drive_info_t *drive = NULL;
   
   action--;
   which = action & 0x0f;
@@ -621,7 +609,7 @@ MENU_CALLBACK_WITH_ACTION( menu_media_insert )
     break;
   default:
     if( !menu_disk_controller( type, &controller ) ||
-        !( drive = ui_media_drive_find( controller, which ) ) ) {
+        !( drive = disk_drive_find( controller, which ) ) ) {
       fuse_emulation_unpause();
       return;
     }
@@ -636,7 +624,7 @@ MENU_CALLBACK_WITH_ACTION( menu_media_insert )
     if( !if1_mdr_insert( which, filename ) ) recent_files_add( filename );
     break;
   default:
-    if( !ui_media_drive_insert( drive, filename, 0 ) )
+    if( !disk_drive_insert( drive, filename, 0 ) )
       recent_files_add( filename );
     break;
   }
@@ -663,7 +651,7 @@ MENU_CALLBACK_WITH_ACTION( menu_media_eject )
     break;
   default:
     if( menu_disk_controller( type, &controller ) )
-      ui_media_drive_eject( controller, which );
+      disk_drive_eject( controller, which );
     break;
   }
 }
@@ -686,7 +674,7 @@ MENU_CALLBACK_WITH_ACTION( menu_media_save )
     break;
   default:
     if( menu_disk_controller( type, &controller ) )
-      ui_media_drive_save( controller, which, saveas );
+      disk_drive_save( controller, which, saveas );
     break;
   }
 }
@@ -707,7 +695,7 @@ MENU_CALLBACK_WITH_ACTION( menu_media_flip )
   /* No flip option for IF1 */
   default:
     if( menu_disk_controller( type, &controller ) )
-      ui_media_drive_flip( controller, which, flip );
+      disk_drive_flip( controller, which, flip );
     break;
   }
 }
@@ -730,7 +718,7 @@ MENU_CALLBACK_WITH_ACTION( menu_media_writeprotect )
     break;
   default:
     if( menu_disk_controller( type, &controller ) )
-      ui_media_drive_writeprotect( controller, which, wrprot );
+      disk_drive_writeprotect( controller, which, wrprot );
     break;
   }
 
@@ -1148,9 +1136,9 @@ menu_check_media_changed( void )
 {
   int confirm, i;
 
-  confirm = tape_close(); if( confirm ) return 1;
+  confirm = ui_tape_close(); if( confirm ) return 1;
 
-  confirm = ui_media_drive_eject_all();
+  confirm = disk_drive_eject_all();
   if( confirm ) return 1;
 
   for( i = 0; i < 8; i++ ) {
@@ -1398,6 +1386,5 @@ menu_disciple2_detail( void )
 MENU_CALLBACK( menu_machine_didaktiksnap )
 {
   ui_widget_finish();
-  didaktik80_snap = 1;
-  event_add( 0, z80_nmi_event );
+  didaktik80_snap_button();
 }

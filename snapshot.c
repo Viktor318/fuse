@@ -30,13 +30,18 @@
 #include "libspectrum.h"
 
 #include "compat.h"
+#include "display.h"
 #include "fuse.h"
+#include "fuse-engine.h"
 #include "i18n.h"
 #include "keyboard.h"
 #include "machine.h"
 #include "memory_pages.h"
 #include "machines/specplus3.h"
 #include "module.h"
+#include "peripherals/joystick.h"
+#include "pokefinder/pokemem.h"
+#include "rzx.h"
 #include "settings.h"
 #include "snapshot.h"
 #include "sound.h"
@@ -165,8 +170,8 @@ snapshot_read_buffer( const unsigned char *buffer, size_t length,
   return 0;
 }
 
-int
-snapshot_copy_from( libspectrum_snap *snap )
+static int
+snapshot_restore( libspectrum_snap *snap, const joystick_type_t *outputs )
 {
   int error, keypad128;
   libspectrum_machine machine;
@@ -181,7 +186,9 @@ snapshot_copy_from( libspectrum_snap *snap )
      in, as it was */
   settings_current.keypad128 = keypad128;
 
+  joystick_snapshot_set_outputs( outputs );
   module_snapshot_enabled( snap );
+  joystick_snapshot_set_outputs( NULL );
 
   machine = libspectrum_snap_machine( snap );
 
@@ -216,6 +223,231 @@ snapshot_copy_from( libspectrum_snap *snap )
   specplus3_bus_rebase();
 
   return 0;
+}
+
+int
+snapshot_copy_from( libspectrum_snap *snap )
+{
+  return snapshot_restore( snap, NULL );
+}
+
+/* Keep decisions outside the restore pass: no machine or input state is
+   changed while the host is answering. Walk in snapshot order, using the
+   proposed outputs to decide which subsequent questions are still needed. */
+static struct {
+  libspectrum_snap *snap;
+  char *filename;
+  size_t index;
+  enum { SNAPSHOT_FILE, SNAPSHOT_RZX_EMBEDDED, SNAPSHOT_RZX_EXTERNAL,
+         SNAPSHOT_RZX_RECORDING, SNAPSHOT_RZX_ROLLBACK } source;
+  int borrowed;
+  fuse_media_decision_id id;
+  joystick_type_t outputs[3];
+} pending_snapshot;
+
+void
+snapshot_cancel_pending( void )
+{
+  if( pending_snapshot.snap && !pending_snapshot.borrowed )
+    libspectrum_snap_free( pending_snapshot.snap );
+  libspectrum_free( pending_snapshot.filename );
+  pending_snapshot.snap = NULL;
+  pending_snapshot.filename = NULL;
+  pending_snapshot.id = 0;
+  pending_snapshot.source = SNAPSHOT_FILE;
+  pending_snapshot.borrowed = 0;
+  fuse_engine_retire_decision( FUSE_DECISION_SNAPSHOT );
+}
+
+static void
+snapshot_next_joystick( fuse_open_request *request )
+{
+  size_t count = libspectrum_snap_joystick_active_count( pending_snapshot.snap );
+  while( !rzx_playback && pending_snapshot.index < count ) {
+    joystick_type_t type = joystick_snapshot_type( libspectrum_snap_joystick_list(
+      pending_snapshot.snap, pending_snapshot.index ) );
+    if( type != JOYSTICK_TYPE_NONE && type != pending_snapshot.outputs[0] &&
+        type != pending_snapshot.outputs[1] &&
+        type != pending_snapshot.outputs[2] ) {
+      request->id = pending_snapshot.id =
+        fuse_engine_request_decision( FUSE_DECISION_SNAPSHOT );
+      request->question = FUSE_OPEN_MAP_JOYSTICK;
+      request->detail.joystick.type = libspectrum_snap_joystick_list(
+        pending_snapshot.snap, pending_snapshot.index );
+      request->detail.joystick.inputs = libspectrum_snap_joystick_inputs(
+        pending_snapshot.snap, pending_snapshot.index );
+      return;
+    }
+    pending_snapshot.index++;
+  }
+}
+
+static int
+snapshot_stage_restore( fuse_open_request *request )
+{
+  pending_snapshot.index = 0;
+  pending_snapshot.outputs[0] = settings_current.joystick_1_output;
+  pending_snapshot.outputs[1] = settings_current.joystick_2_output;
+  pending_snapshot.outputs[2] = settings_current.joystick_keyboard_output;
+  snapshot_next_joystick( request );
+  return request->id ? 0 :
+         snapshot_restore( pending_snapshot.snap, pending_snapshot.outputs );
+}
+
+int
+snapshot_request_rzx_restore( libspectrum_snap *snap,
+                              fuse_open_request *request )
+{
+  int error;
+  pending_snapshot.snap = snap;
+  pending_snapshot.source = SNAPSHOT_RZX_EMBEDDED;
+  pending_snapshot.borrowed = 1;
+  error = snapshot_stage_restore( request );
+  if( !request->id ) snapshot_cancel_pending();
+  return error;
+}
+
+static int
+snapshot_read_pending_path( const char *filename )
+{
+  utils_file file;
+  int error = utils_read_file( filename, &file );
+  if( !error ) {
+    pending_snapshot.snap = libspectrum_snap_alloc();
+    error = libspectrum_snap_read( pending_snapshot.snap, file.buffer,
+                                   file.length, LIBSPECTRUM_ID_UNKNOWN,
+                                   filename );
+  }
+  utils_close_file( &file );
+  return error;
+}
+
+int
+snapshot_request_rzx_external( const char *filename,
+                               fuse_open_request *request )
+{
+  int error = snapshot_read_pending_path( filename );
+  pending_snapshot.source = SNAPSHOT_RZX_EXTERNAL;
+  if( !error ) error = snapshot_stage_restore( request );
+  if( !request->id ) snapshot_cancel_pending();
+  return error;
+}
+
+int
+snapshot_request_rzx_recording( libspectrum_snap *snap, const char *filename,
+                                fuse_open_request *request )
+{
+  int error = 0;
+  pending_snapshot.source = SNAPSHOT_RZX_RECORDING;
+  if( snap ) {
+    pending_snapshot.snap = snap;
+    pending_snapshot.borrowed = 1;
+  } else {
+    error = snapshot_read_pending_path( filename );
+  }
+  if( !error ) error = snapshot_stage_restore( request );
+  if( !request->id ) snapshot_cancel_pending();
+  return error;
+}
+
+int
+snapshot_rzx_rollback_pending( void )
+{
+  return pending_snapshot.source == SNAPSHOT_RZX_ROLLBACK;
+}
+
+void
+snapshot_cancel_rzx_rollback( void )
+{
+  if( snapshot_rzx_rollback_pending() )
+    snapshot_cancel_pending();
+}
+
+int
+snapshot_request_rzx_rollback( libspectrum_snap *snap,
+                               fuse_open_request *request )
+{
+  int error;
+  pending_snapshot.snap = snap;
+  pending_snapshot.borrowed = 1;
+  pending_snapshot.source = SNAPSHOT_RZX_ROLLBACK;
+  error = snapshot_stage_restore( request );
+  if( !request->id ) snapshot_cancel_pending();
+  return error;
+}
+
+int
+snapshot_request_open( const libspectrum_file *file,
+                       fuse_open_request *request )
+{
+  int error;
+  pending_snapshot.snap = libspectrum_snap_alloc();
+  error = libspectrum_snap_read( pending_snapshot.snap, file->buffer, file->length,
+                                file->type, NULL );
+  if( !error ) {
+    error = snapshot_stage_restore( request );
+    if( request->id ) {
+      pending_snapshot.filename = utils_safe_strdup( file->filename );
+      return 0;
+    }
+  }
+  snapshot_cancel_pending();
+  return error;
+}
+
+static int
+snapshot_decision_matches( fuse_media_decision_id id )
+{
+  return id && id == pending_snapshot.id &&
+         fuse_engine_pending_decision() == FUSE_DECISION_SNAPSHOT;
+}
+
+fuse_host_operation_result
+fuse_host_answer_snapshot_joystick( fuse_media_decision_id id,
+                                   const fuse_host_joystick *slot,
+                                   fuse_open_request *next )
+{
+  int error;
+  fuse_host_operation_result result;
+
+  if( !next ) return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
+  *next = (fuse_open_request){ 0 };
+  result = fuse_engine_check_operation();
+  if( result != FUSE_HOST_OPERATION_OK ) return result;
+  if( !snapshot_decision_matches( id ) ) return FUSE_HOST_OPERATION_STALE;
+  if( slot && ( *slot < FUSE_HOST_JOYSTICK_1 || *slot > FUSE_HOST_JOYSTICK_KEYBOARD ) )
+    return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
+
+  fuse_engine_begin_operation();
+  if( slot ) pending_snapshot.outputs[*slot] = joystick_snapshot_type(
+    libspectrum_snap_joystick_list( pending_snapshot.snap, pending_snapshot.index ) );
+  pending_snapshot.index++;
+  fuse_engine_retire_decision( FUSE_DECISION_SNAPSHOT );
+  snapshot_next_joystick( next );
+  if( !next->id ) {
+    error = snapshot_restore( pending_snapshot.snap, pending_snapshot.outputs );
+    if( pending_snapshot.source == SNAPSHOT_RZX_EXTERNAL ) {
+      snapshot_cancel_pending();
+      error = rzx_continue_requested_playback( next, error );
+    } else {
+      if( pending_snapshot.source == SNAPSHOT_RZX_EMBEDDED )
+        error = rzx_finish_requested_playback( pending_snapshot.snap, error );
+      else if( pending_snapshot.source == SNAPSHOT_RZX_RECORDING )
+        error = rzx_finish_requested_recording( error );
+      else if( pending_snapshot.source == SNAPSHOT_RZX_ROLLBACK )
+        error = rzx_finish_rollback( error );
+      else
+        pokemem_find_pokfile( pending_snapshot.filename );
+      snapshot_cancel_pending();
+    }
+    if( !next->id ) display_refresh_all();
+    if( error ) result = FUSE_HOST_OPERATION_MEDIA_ERROR;
+    else if( next->id ) result = FUSE_HOST_OPERATION_NEEDS_DECISION;
+  } else {
+    result = FUSE_HOST_OPERATION_NEEDS_DECISION;
+  }
+  fuse_engine_end_operation();
+  return result;
 }
 
 /* The devices whose state a snapshot format can't keep (the losses that

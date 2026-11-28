@@ -20,12 +20,27 @@
 ##
 ## E-mail: philip-fuse@shadowmagic.org.uk
 
-libfuselegacy_la_SOURCES += unittests/helpers.c unittests/floatingbus.c
+libfuse_la_SOURCES += unittests/helpers.c unittests/floatingbus.c
 noinst_HEADERS += unittests/helpers.h
 EXTRA_DIST += unittests/fixtures/floatingbus/README.md \
 	unittests/fixtures/floatingbus/.gitignore
 
 LIFECYCLE_CHECK_TARGETS = check-startup-manager
+if ENABLE_AUTOMATION
+check_PROGRAMS += unittests/hostservicestest
+unittests_hostservicestest_SOURCES = unittests/hostservices.c automation/host-services.c
+unittests_hostservicestest_CPPFLAGS = $(AM_CPPFLAGS)
+LIFECYCLE_CHECK_TARGETS += check-host-services
+.PHONY: check-host-services
+check-host-services: unittests/hostservicestest
+	./unittests/hostservicestest$(EXEEXT)
+endif
+if ENABLE_LUA_HOST
+LIFECYCLE_CHECK_TARGETS += check-lua-host
+.PHONY: check-lua-host
+check-lua-host: fuse-lua$(EXEEXT) fuse$(EXEEXT)
+	python3 $(srcdir)/unittests/lua_host.py ./fuse-lua$(EXEEXT) ./fuse$(EXEEXT) $(abs_top_srcdir)/roms
+endif
 .PHONY: $(LIFECYCLE_CHECK_TARGETS) check-legacy-engine-link check-startup-ownership
 
 # Per-test CPPFLAGS give shared sources distinct non-Libtool object names.
@@ -307,10 +322,13 @@ check-coreaudio: unittests/coreaudiofilltest$(EXEEXT)
 AUDIO_CHECK_TARGETS += check-coreaudio
 endif
 
-if UI_NULL
-
-libfuselegacy_la_SOURCES += unittests/unittests.c
+if ENABLE_INTERNAL_TESTS
+libfuse_la_SOURCES += unittests/unittests.c
+endif
 noinst_HEADERS += unittests/unittests.h
+
+if UI_NULL
+if ENABLE_INTERNAL_TESTS
 
 ## Standalone internal test programs
 
@@ -319,31 +337,45 @@ noinst_HEADERS += unittests/unittests.h
 check_PROGRAMS += unittests/legacyenginelinktest unittests/legacyenginesourcetest \
                   unittests/startupownershiptest
 unittests_startupownershiptest_SOURCES = unittests/startupownershiptest.c
-unittests_startupownershiptest_LDADD = libfuselegacy.la
+unittests_startupownershiptest_LDADD = libfuse.la $(FUSE_UI_LINK)
+host_operation_test_files = \
+  unittests/integration/host-operations.h \
+  unittests/integration/host-operations-main.c \
+  unittests/integration/host-operations-tape.c \
+  unittests/integration/host-operations-replay.c \
+  unittests/integration/host-operations-memory.c \
+  unittests/integration/host-operations-open.c \
+  unittests/integration/host-operations-disk.c \
+  unittests/integration/host-operations-peripherals.c \
+  unittests/integration/host-operations-capture.c
+
 unittests_legacyenginelinktest_SOURCES = unittests/legacyenginetest.c \
                                        unittests/hostpreparetest.c \
-                                       unittests/hostoperationstest.c \
+                                       $(host_operation_test_files) \
                                        unittests/snapshotfiletest.c \
                                        unittests/filesystemtest.c \
                                        unittests/legacylifecycletest.c
-unittests_legacyenginelinktest_LDADD = libfuselegacy.la
+unittests_legacyenginelinktest_LDADD = libfuse.la $(FUSE_UI_LINK)
 unittests_legacyenginesourcetest_SOURCES = unittests/legacyenginetest.c \
                                         unittests/hostpreparetest.c \
-                                        unittests/hostoperationstest.c \
+                                        $(host_operation_test_files) \
                                         unittests/snapshotfiletest.c \
                                         unittests/filesystemtest.c \
                                         unittests/legacylifecycletest.c \
-                                        $(libfuselegacy_la_SOURCES)
+                                        $(libfuse_la_SOURCES)
 unittests_legacyenginesourcetest_CPPFLAGS = $(AM_CPPFLAGS)
-unittests_legacyenginesourcetest_LDADD = $(libfuselegacy_la_LIBADD)
-unittests_legacyenginesourcetest_DEPENDENCIES = $(libfuselegacy_la_DEPENDENCIES)
+unittests_legacyenginesourcetest_LDADD = $(libfuse_la_LIBADD) $(FUSE_UI_LINK)
+unittests_legacyenginesourcetest_DEPENDENCIES = $(libfuse_la_DEPENDENCIES) $(FUSE_UI_OBJECTS)
 $(unittests_legacyenginesourcetest_OBJECTS): config.h
 
 # Exercise the original common UI helper with selected-service doubles; the
 # normal engine archive supplies the real tape implementation and teardown.
 check_PROGRAMS += unittests/tapesaveuitest
 unittests_tapesaveuitest_SOURCES = unittests/tapesaveuitest.c unittests/tapesaveui.c
-unittests_tapesaveuitest_LDADD = libfuselegacy.la
+TAPE_TEST_UI_OBJECTS = $(FUSE_UI_MENU_OBJECTS) $(FUSE_UI_MEDIA_OBJECTS) \
+                       $(FUSE_UI_SETTINGS_OBJECTS) $(FUSE_UI_BACKEND_OBJECTS)
+unittests_tapesaveuitest_LDADD = libfuse.la $(TAPE_TEST_UI_OBJECTS) $(FUSE_UI_LIBS)
+unittests_tapesaveuitest_DEPENDENCIES = libfuse.la $(TAPE_TEST_UI_OBJECTS)
 LIFECYCLE_CHECK_TARGETS += check-tape-save-ui
 .PHONY: check-tape-save-ui
 check-tape-save-ui: unittests/tapesaveuitest
@@ -356,7 +388,7 @@ check-tape-save-ui: unittests/tapesaveuitest
 # Real recorder with controlled append failures and selected-menu reentry.
 check_PROGRAMS += unittests/taperecordtest
 unittests_taperecordtest_SOURCES = unittests/taperecordtest.c
-unittests_taperecordtest_LDADD = libfuselegacy.la
+unittests_taperecordtest_LDADD = libfuse.la $(FUSE_UI_LINK)
 LIFECYCLE_CHECK_TARGETS += check-tape-recording
 .PHONY: check-tape-recording
 check-tape-recording: unittests/taperecordtest
@@ -369,10 +401,14 @@ check-tape-recording: unittests/taperecordtest
 check_PROGRAMS += unittests/floppysaveuitest unittests/floppysavelegacytest
 unittests_floppysaveuitest_SOURCES = unittests/floppysaveuitest.c unittests/floppysaveui.c
 unittests_floppysaveuitest_CPPFLAGS = $(AM_CPPFLAGS)
-unittests_floppysaveuitest_LDADD = libfuselegacy.la
+FLOPPY_TEST_UI_OBJECTS = $(FUSE_UI_ENTRY_OBJECTS) $(FUSE_UI_MENU_OBJECTS) \
+                         $(FUSE_UI_SETTINGS_OBJECTS) $(FUSE_UI_BACKEND_OBJECTS)
+unittests_floppysaveuitest_LDADD = libfuse.la $(FLOPPY_TEST_UI_OBJECTS) $(FUSE_UI_LIBS)
+unittests_floppysaveuitest_DEPENDENCIES = libfuse.la $(FLOPPY_TEST_UI_OBJECTS)
 unittests_floppysavelegacytest_SOURCES = $(unittests_floppysaveuitest_SOURCES)
 unittests_floppysavelegacytest_CPPFLAGS = $(AM_CPPFLAGS) -DFUSE_MEDIA_SAVE_BASELINE
-unittests_floppysavelegacytest_LDADD = libfuselegacy.la
+unittests_floppysavelegacytest_LDADD = $(unittests_floppysaveuitest_LDADD)
+unittests_floppysavelegacytest_DEPENDENCIES = $(unittests_floppysaveuitest_DEPENDENCIES)
 LIFECYCLE_CHECK_TARGETS += check-floppy-save-ui
 .PHONY: check-floppy-save-ui
 check-floppy-save-ui: unittests/floppysaveuitest unittests/floppysavelegacytest
@@ -395,39 +431,83 @@ check-floppy-save-ui: unittests/floppysaveuitest unittests/floppysavelegacytest
 	  test -z "$$(find . -type f -print)"; \
 	  echo 'Shared floppy target/chooser saves match; choices, failure retention and pauses passed'
 
-noinst_HEADERS += hacking/memory-filesystem.h
+noinst_HEADERS += unittests/integration/memory-filesystem.h
 
 # A separate own-main consumer: no legacy CLI/test dispatcher or core globals.
-check_PROGRAMS += unittests/nullhostlink unittests/nullhostsource
-unittests_nullhostlink_SOURCES = hacking/null-host.c
-unittests_nullhostlink_LDADD = libfuselegacy.la
-unittests_nullhostsource_SOURCES = hacking/null-host.c $(libfuselegacy_la_SOURCES)
+check_PROGRAMS += unittests/nullhostlink unittests/nullhostsource unittests/nullhostcodec
+unittests_nullhostcodec_SOURCES = unittests/integration/null-host.c
+unittests_nullhostcodec_CPPFLAGS = $(AM_CPPFLAGS) -DNULL_HOST_SETTINGS_CODEC
+unittests_nullhostcodec_LDADD = libfuse.la $(NULL_HOST_UI_OBJECTS) settings-file.$(OBJEXT) $(FUSE_UI_LIBS)
+unittests_nullhostcodec_DEPENDENCIES = libfuse.la $(NULL_HOST_UI_OBJECTS) settings-file.$(OBJEXT)
+unittests_nullhostlink_SOURCES = unittests/integration/null-host.c
+NULL_HOST_UI_OBJECTS = $(FUSE_UI_ENTRY_OBJECTS) $(FUSE_UI_MENU_OBJECTS) \
+                       $(FUSE_UI_MEDIA_OBJECTS) $(FUSE_UI_BACKEND_OBJECTS)
+unittests_nullhostlink_LDADD = libfuse.la $(NULL_HOST_UI_OBJECTS) $(FUSE_UI_LIBS)
+unittests_nullhostlink_DEPENDENCIES = libfuse.la $(NULL_HOST_UI_OBJECTS)
+unittests_nullhostsource_SOURCES = unittests/integration/null-host.c $(libfuse_la_SOURCES)
 unittests_nullhostsource_CPPFLAGS = $(AM_CPPFLAGS)
-unittests_nullhostsource_LDADD = $(libfuselegacy_la_LIBADD)
-unittests_nullhostsource_DEPENDENCIES = $(libfuselegacy_la_DEPENDENCIES)
+unittests_nullhostsource_LDADD = $(libfuse_la_LIBADD) $(NULL_HOST_UI_OBJECTS) $(FUSE_UI_LIBS)
+unittests_nullhostsource_DEPENDENCIES = $(libfuse_la_DEPENDENCIES) $(NULL_HOST_UI_OBJECTS)
 $(unittests_nullhostsource_OBJECTS): config.h
+
 LIFECYCLE_CHECK_TARGETS += check-null-host
 .PHONY: check-null-host
 
-check-null-host: unittests/nullhostlink unittests/nullhostsource unittests/legacyenginelinktest
+check-null-host: unittests/nullhostlink unittests/nullhostsource unittests/nullhostcodec unittests/legacyenginelinktest
 	@set -e; root="$(abs_top_builddir)/unittests"; roms="$(abs_top_srcdir)/roms"; \
 	  tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' 0 1 2 3 15; \
 	  cd "$$tmp"; export HOME=. XDG_CONFIG_HOME=config-blocker USERPROFILE=. WINDIR=. APPDATA=.; \
 	  printf 'not a configuration directory\n' > config-blocker; \
 	  mkdir empty invalid only48; printf x > invalid/48.rom; \
 	  printf '\002\000\377\377' > sample.tap; printf x > malformed.tap; printf x > malformed.udi; \
+	  printf 'not a TZX header\n' > malformed.tzx; \
+	  printf 'NCustom\nZ 8 32769 256 0\nY\n\000' > sample.pok; \
+	  printf '\022\064\000\377' > sample.bin; \
 	  "$$root/legacyenginelinktest$(EXEEXT)" --host-operations-test disk-fixture "$$roms"; \
+	  "$$root/legacyenginelinktest$(EXEEXT)" --host-operations-test machine-button-fixture "$$roms"; \
+	  mkdir button-roms; cp "$$roms/48.rom" button-roms/; \
+	  dd if=/dev/zero of=button-roms/mf1.rom bs=8192 count=1 2>/dev/null; \
+	  "$$root/legacyenginelinktest$(EXEEXT)" --host-operations-test rzx-joystick-fixture "$$roms"; \
+	  "$$root/legacyenginelinktest$(EXEEXT)" --host-operations-test snapshot-joystick-fixture "$$roms"; \
 	  cp "$$roms/48.rom" 48.rom; cp "$$roms/48.rom" only48/48.rom; \
+	  mkdir interface1; cp 48.rom interface1/48.rom; \
+	  dd if=/dev/zero of=interface1/if1-2.rom bs=8192 count=1 2>/dev/null; \
 	  printf '%s\n' 'host: prepared 48' \
+	    'host: driving execution and handling input between turns' \
 	    'host: holding execution; delivering Space and joystick 1 fire' \
 	    'host: resuming execution' 'host: focus lost; inputs released' \
 	    'host: completed relative 997-T-state budget' 'host: reset 48' \
 	    'host: selected 128' \
 	    'host: shutdown; frame turns=5; budget turns=1; ROM requests=4; releases=4' > expected; \
+	  printf '%s\n' 'host: prepared 48' \
+	    'host: keyboard read saw queued Space press; next frame drained release' \
+	    'host: shutdown; frame turns=2; budget turns=0; ROM requests=1; releases=1' > expected-queued-input; \
+	  printf '%s\n' 'host: prepared 48' \
+	    'host: manual debugger break at PC 0000' \
+	    'host: debugger stopped at PC 0000' \
+	    'host: one instruction stepped; PC 0001 after budget boundary' \
+	    'host: Continue reached the same breakpoint again' \
+	    'host: copied debugger panes survived Continue and breakpoint deletion' \
+	    'host: shutdown; frame turns=0; budget turns=1; ROM requests=1; releases=1' > expected-debugger-step; \
+	  printf '%s\n' 'host: prepared 48' \
+	    'host: write watchpoint at 8000; stopped at PC 0005' \
+	    'host: read watchpoint at 8000; stopped at PC 000a with A=42' \
+	    'host: Continue honored the execute breakpoint at PC 000a' \
+	    'host: shutdown; frame turns=0; budget turns=1; ROM requests=1; releases=1' > expected-debugger-watchpoint; \
+	  printf '%s\n' 'host: prepared 48' \
+	    'host: parked for eject; handled focus loss; checked cancel, save and stale replies' \
+	    'host: shutdown; frame turns=4; budget turns=0; ROM requests=1; releases=1' > expected-parked-eject; \
+	  printf '%s\n' 'host: prepared 48' \
+	    'host: tape replacement checked read, cancel, save and decode failures' \
+	    'host: shutdown; frame turns=2; budget turns=0; ROM requests=1; releases=1' > expected-tape-replacement; \
 	  printf '%s\n' 'host: prepared 48' 'host: inserted tape; deck stopped' \
 	    'host: shutdown; frame turns=5; budget turns=0; ROM requests=1; releases=1' > expected-tape; \
 	  printf '%s\n' 'host: prepared 48' 'host: File Open returned legacy success' \
 	    'host: shutdown; frame turns=5; budget turns=0; ROM requests=2; releases=2' > expected-open; \
+	  printf '%s\n' 'host: prepared 48' \
+	    'host: snapshot joystick Sinclair 1; map to keyboard' \
+	    'host: snapshot restored after joystick decision' \
+	    'host: shutdown; frame turns=5; budget turns=0; ROM requests=2; releases=2' > expected-open-joystick; \
 	  printf '%s\n' 'host: prepared 48' \
 	    'host: playing tape copy; present=1; playing=1; recording=0; modified=0; current=0; blocks=1' \
 	    'host: tape row 0; Standard Speed Data; 2 bytes' \
@@ -460,14 +540,106 @@ check-null-host: unittests/nullhostlink unittests/nullhostsource unittests/legac
 	    'host: retained copy after shutdown; controller=0; slot=0; name=+3 Disk A:; available=1; enabled=1; loaded=1; flipped=0; protected=0; target=lifecycle.udi' \
 	    'host: shutdown; frame turns=0; budget turns=0; ROM requests=4; releases=4' > expected-lifecycle; \
 	  before=$$(find . -type f -exec cksum {} \; | sort); directories=$$(find . -type d | sort); \
+	  "$$root/nullhostcodec$(EXEEXT)" "$$roms" --runtime-settings > settings.out; \
+	  grep -qx 'host: settings file round trip passed' settings.out; \
+	  rm settings.out host-settings.cfg; \
+	  mkdir startup-roms; \
+	  cp "$$roms/128-0.rom" startup-roms/host-128.rom; \
+	  cp "$$roms/128-1.rom" startup-roms/; \
+	  if grep -q '^#define HAVE_LIB_XML2 1' "$(abs_top_builddir)/config.h"; then \
+	    printf '%s\n' '<settings><machine>128</machine><rom1280>host-128.rom</rom1280><sound>0</sound><divmmc>1</divmmc><divmmcfile>unapproved.hdf</divmmcfile></settings>' > startup.cfg; \
+	  else \
+	    printf '%s\n' 'machine=128' 'rom1280=host-128.rom' 'sound=0' 'divmmc=1' 'divmmcfile=unapproved.hdf' > startup.cfg; \
+	  fi; \
+	  "$$root/nullhostcodec$(EXEEXT)" startup-roms --startup-settings startup.cfg > settings.out; \
+	  grep -qx 'host: prepared directly with configured machine and ROMs' settings.out; \
+	  rm -r startup-roms startup.cfg settings.out; \
 	  for consumer in nullhostlink nullhostsource; do \
+	    "$$root/$$consumer$(EXEEXT)" "$$roms" --runtime-settings > settings.out; \
+	    grep -qx 'host: applied runtime settings and completed a frame' settings.out; \
+	    rm settings.out; \
 	    program="$$root/$$consumer$(EXEEXT)"; \
 	    "$$program" "$$roms" > "$$consumer-valid.out" 2> "$$consumer-valid.err"; \
 	    cmp expected "$$consumer-valid.out"; \
+	    "$$program" empty --queued-input > "$$consumer-queued-input.out" 2> "$$consumer-queued-input.err"; \
+	    cmp expected-queued-input "$$consumer-queued-input.out"; \
+	    "$$program" empty --debugger-step > "$$consumer-debugger-step.out" 2> "$$consumer-debugger-step.err"; \
+	    cmp expected-debugger-step "$$consumer-debugger-step.out"; \
+	    "$$program" empty --debugger-watchpoint > "$$consumer-debugger-watchpoint.out" 2> "$$consumer-debugger-watchpoint.err"; \
+	    cmp expected-debugger-watchpoint "$$consumer-debugger-watchpoint.out"; \
+	    "$$program" only48 --parked-tape-eject parked.pzx > "$$consumer-parked.out" 2> "$$consumer-parked.err"; \
+	    cmp expected-parked-eject "$$consumer-parked.out"; rm parked.pzx; \
+	    "$$program" only48 --replace-tape sample.tap malformed.tzx > "$$consumer-replacement.out" 2> "$$consumer-replacement.err"; \
+	    cmp expected-tape-replacement "$$consumer-replacement.out"; \
 	    "$$program" only48 sample.tap > "$$consumer-tape.out" 2> "$$consumer-tape.err"; \
 	    cmp expected-tape "$$consumer-tape.out"; \
 	    "$$program" only48 --open sample.tap > "$$consumer-open.out" 2> "$$consumer-open.err"; \
 	    cmp expected-open "$$consumer-open.out"; \
+	    "$$program" only48 --diagnostics missing-diagnostic-input.tap > "$$consumer-diagnostics.out" 2> "$$consumer-diagnostics.err"; \
+	    grep -F 'host: retained Open diagnostic:' "$$consumer-diagnostics.out" | grep -F 'missing-diagnostic-input.tap' > /dev/null; \
+	    "$$program" only48 --open-pok sample.pok > "$$consumer-pok.out" 2> "$$consumer-pok.err"; \
+	    grep -Fx 'host: enabled and disabled POK trainer Custom' "$$consumer-pok.out" > /dev/null; \
+	    "$$program" only48 --binary-roundtrip sample.bin "$$consumer.bin" > "$$consumer-binary.out" 2> "$$consumer-binary.err"; \
+	    grep -Fx 'host: RAM at 8000: 12 34 00 ff' "$$consumer-binary.out" > /dev/null; \
+	    cmp sample.bin "$$consumer.bin"; rm "$$consumer.bin"; \
+	    printf '\377' > descending.bin; \
+	    for input in sample.bin descending.bin; do \
+	      "$$program" only48 --poke-finder "$$input" > "$$consumer-poke-finder.out" 2> "$$consumer-poke-finder.err"; \
+	      grep -Fx 'host: Poke Finder matched bank 2 offset 0000; trainer restored RAM' "$$consumer-poke-finder.out" > /dev/null; \
+	    done; rm descending.bin; \
+	    "$$program" only48 --open joystick.szx > "$$consumer-open-joystick.out" 2> "$$consumer-open-joystick.err"; \
+	    cmp expected-open-joystick "$$consumer-open-joystick.out"; \
+	    "$$program" only48 --open joystick.rzx > "$$consumer-open-rzx.out" 2> "$$consumer-open-rzx.err"; \
+	    grep -Fx 'host: snapshot joystick Sinclair 1; map to keyboard' "$$consumer-open-rzx.out" > /dev/null; \
+	    "$$program" only48 --rzx-to-movie joystick.rzx "$$consumer.fmf" > "$$consumer-rzx-movie.out" 2> "$$consumer-rzx-movie.err"; \
+	    grep -Fx 'host: snapshot joystick Sinclair 1; map to keyboard' "$$consumer-rzx-movie.out" > /dev/null; \
+	    test "$$(dd if="$$consumer.fmf" bs=6 count=1 2>/dev/null)" = FMF_V1; rm "$$consumer.fmf"; \
+	    "$$program" only48 --record-rzx "$$consumer.rzx" > "$$consumer-record-rzx.out" 2> "$$consumer-record-rzx.err"; \
+	    grep -Fx 'host: recorded, finalised and reopened RZX' "$$consumer-record-rzx.out" > /dev/null; \
+	    test -s "$$consumer.rzx"; rm "$$consumer.rzx"; \
+	    "$$program" interface1 --microdrive "$$consumer.mdr" > "$$consumer-microdrive.out" 2> "$$consumer-microdrive.err"; \
+	    grep -Fx 'host: Microdrive 2 kept on Cancel and saved on Quit' "$$consumer-microdrive.out" > /dev/null; \
+	    : > serial-rx.dat; : > serial-tx.dat; \
+	    "$$program" interface1 --rs232 serial-rx.dat serial-tx.dat > "$$consumer-rs232.out"; \
+	    grep -Ex 'host: RS232 (RX and TX connected and disconnected independently|unavailable on Win32)' "$$consumer-rs232.out" > /dev/null; \
+	    rm serial-rx.dat serial-tx.dat; \
+	    "$$program" button-roms --machine-button multiface button-multiface.szx > "$$consumer-button.out"; \
+	    grep -Fx 'host: queued and ran multiface button' "$$consumer-button.out" > /dev/null; \
+	    "$$program" "$$roms" --record-movie "$$consumer-live" > "$$consumer-live.out"; \
+	    grep -Fx 'host: recorded, paused, resumed and finalized live FMF' "$$consumer-live.out" > /dev/null; \
+	    test "$$(dd if="$$consumer-live.fmf" bs=6 count=1 2>/dev/null)" = FMF_V1; \
+	    rm "$$consumer-live.fmf"; \
+	    "$$program" "$$roms" --record-psg "$$consumer-ay.psg" > "$$consumer-ay.out"; \
+	    grep -Fx 'host: recorded and finalized PSG' "$$consumer-ay.out" > /dev/null; \
+	    test "$$(dd if="$$consumer-ay.psg" bs=3 count=1 2>/dev/null)" = PSG; \
+	    rm "$$consumer-ay.psg"; \
+	    "$$program" "$$roms" --profile "$$consumer-profile.csv" > "$$consumer-profile.out"; \
+	    grep -Fx 'host: saved instruction profile' "$$consumer-profile.out" > /dev/null; \
+	    grep -Eq '^0x[0-9a-f]{4},[0-9]+$$' "$$consumer-profile.csv"; \
+	    rm "$$consumer-profile.csv"; \
+	    for mode in lines dots; do \
+	      "$$program" "$$roms" --capture-svg "$$mode" "$$consumer-$$mode" > "$$consumer-svg.out"; \
+	      if grep -Fx "host: saved SVG $$mode capture" "$$consumer-svg.out" > /dev/null; then \
+	        grep -F '</svg>' "$$consumer-$${mode}0.svg" > /dev/null; rm "$$consumer-$${mode}0.svg"; \
+	      else \
+	        grep -Fx 'host: SVG capture unavailable' "$$consumer-svg.out" > /dev/null; \
+	        test ! -e "$$consumer-$${mode}0.svg"; \
+	      fi; \
+	    done; \
+	    for format in scr mlt png; do \
+	      "$$program" "$$roms" --save-screen "$$format" "$$consumer-screen.$$format" > "$$consumer-screen.out"; \
+	      if grep -Fx "host: saved $$format screenshot" "$$consumer-screen.out"; then \
+	        test -s "$$consumer-screen.$$format"; rm "$$consumer-screen.$$format"; \
+	      else \
+	        test "$$format" = png; grep -Fx 'host: PNG screenshots unavailable' "$$consumer-screen.out"; \
+	        test ! -e "$$consumer-screen.png"; \
+	      fi; \
+	    done; \
+	    test -s "$$consumer.mdr"; rm "$$consumer.mdr"; \
+	    "$$program" only48 --open-over-tape sample.tap > "$$consumer-open-tape.out" 2> "$$consumer-open-tape.err"; \
+	    grep -Fx 'host: modified tape; discard' "$$consumer-open-tape.out" > /dev/null; \
+	    "$$program" "$$roms" --open-over-floppy sample.udi > "$$consumer-open-floppy.out" 2> "$$consumer-open-floppy.err"; \
+	    grep -Ex 'host: modified floppy controller=[0-9]+ slot=0; Save needs a path; discard' "$$consumer-open-floppy.out" > /dev/null; \
 	    "$$program" only48 --tape-lifecycle sample.tap tape-life.tzx \
 	      > "$$consumer-tape-life.out" 2> "$$consumer-tape-life.err"; \
 	    cmp expected-tape-life "$$consumer-tape-life.out"; \
@@ -518,13 +690,13 @@ check-null-host: unittests/nullhostlink unittests/nullhostsource unittests/legac
 	    "$$root/legacyenginelinktest$(EXEEXT)" --host-operations-test disk-lifecycle-readback "$$roms" \
 	      > "$$consumer-lifecycle-check.out" 2> "$$consumer-lifecycle-check.err"; \
 	    rm lifecycle.udi; \
-	    if "$$program" "$$roms" --disk-lifecycle sample.udi \
-	      > "$$consumer-lifecycle-decline.out" 2> "$$consumer-lifecycle-decline.err"; \
-	    then exit 1; else result=$$?; test "$$result" -eq 1; fi; \
-	    grep -Fx 'host: stopped; frame turns=0; budget turns=0; ROM requests=4; releases=4' \
-	      "$$consumer-lifecycle-decline.out" > /dev/null; \
+	    printf 'old output\n' > existing.udi; \
+	    "$$program" "$$roms" --save-disk sample.udi existing.udi \
+	      > "$$consumer-disk-overwrite.out" 2> "$$consumer-disk-overwrite.err"; \
+	    cmp expected-disk "$$consumer-disk-overwrite.out"; cmp sample.udi existing.udi; \
+	    rm existing.udi; \
 	    for file in missing.udi malformed.udi sample.udi; do \
-	      if "$$program" "$$roms" --save-disk "$$file" sample.udi \
+	      if "$$program" "$$roms" --save-disk "$$file" missing-directory/out.udi \
 	        > "$$consumer-disk-$$file.out" 2> "$$consumer-disk-$$file.err"; \
 	      then exit 1; else result=$$?; test "$$result" -eq 1; fi; \
 	      test -s "$$consumer-disk-$$file.err"; \
@@ -582,19 +754,32 @@ check-snapshot-file: unittests/legacyenginelinktest unittests/legacyenginesource
 	  test -z "$$(find . -type f -print)"; \
 	  echo 'Host/legacy snapshot saves, formats, IO failures, pause and cleanup passed for both consumers'
 
+LIFECYCLE_CHECK_TARGETS += check-floatingbus-host
+.PHONY: check-floatingbus-host
+check-floatingbus-host: unittests/legacyenginelinktest
+	@set -e; root="$(abs_top_builddir)/unittests"; \
+	  src="$(abs_top_srcdir)"; \
+	  tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' 0 1 2 3 15; \
+	  cd "$$tmp"; export HOME=. XDG_CONFIG_HOME=. USERPROFILE=. WINDIR=. APPDATA=.; \
+	  mkdir perf; \
+	  FUSE_TEST_SRCDIR="$$src" FUSE_TEST_FLOATING_PERF_OUTPUT="$$tmp/perf" \
+	  FUSE_TEST_FLOATING_VISUAL_OUTPUT="$${FUSE_TEST_FLOATING_VISUAL_OUTPUT:-$(abs_top_builddir)/unittests/floatingbus-output}" \
+	    "$$root/legacyenginelinktest$(EXEEXT)" --host-operations-test floatingbus-fixtures "$$src/roms"; \
+	  test "$$(find perf -name '*.szx' | wc -l | tr -d ' ')" = 6
+
 check-host-operations: unittests/legacyenginelinktest unittests/legacyenginesourcetest
 	@set -e; root="$(abs_top_builddir)/unittests"; \
 	  roms="$(abs_top_srcdir)/roms"; \
 	  tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' 0 1 2 3 15; \
 	  cd "$$tmp"; export HOME=. XDG_CONFIG_HOME=. USERPROFILE=. WINDIR=. APPDATA=.; \
 	  for consumer in legacyenginelinktest legacyenginesourcetest; do \
-	    for mode in success filesystem-oracle filesystem tape-contract tape-info trapped-recording snapshot-roundtrip autoload-success autoload-failure \
-	      open-auto open-noauto open-custom open-reset-failure open-snapshot open-fallback open-rzx-stop \
-	      disk-save disk-save-beta \
+	    for mode in success runtime-settings filesystem-oracle filesystem tape-contract tape-info tape-navigation tape-deck tape-recording rom-tape-roundtrip trapped-recording autoload-success autoload-failure \
+	      open-auto open-noauto open-custom open-reset-failure open-snapshot open-snapshot-joystick open-fallback open-rzx-stop open-rzx-embedded open-rzx-external record-rzx record-rzx-restore record-rzx-rollback record-rzx-movie open-pok host-binary host-poke-finder open-floppy floppy-merge cartridge-lifecycle \
+	      disk-save disk-save-beta microdrive rs232 machine-buttons screenshots svg-capture live-movie psg-logging profile host-quit host-quit-shutdown \
 	      reset-failure select-failure peripheral-reset-failure peripheral-select-failure; do \
 	      "$$root/$$consumer$(EXEEXT)" --host-operations-test "$$mode" "$$roms"; \
 	    done; \
-	    for kind in tape-deck tape-recording; do \
+	    for kind in tape-deck-internal tape-recording-internal; do \
 	      "$$root/$$consumer$(EXEEXT)" --host-operations-test "legacy-$$kind" "$$roms" > deck-legacy.out 2> deck-legacy.err; \
 	      "$$root/$$consumer$(EXEEXT)" --host-operations-test "$$kind" "$$roms" > deck-host.out 2> deck-host.err; \
 	      cmp deck-legacy.out deck-host.out; cmp deck-legacy.err deck-host.err; \
@@ -641,7 +826,8 @@ check-legacy-lifecycle: unittests/legacyenginelinktest unittests/legacyenginesou
 	      "$$program" --lifecycle-test $$kind > /dev/null; \
 	    done; \
 	    "$$program" --lifecycle-test zero "$$rom" > /dev/null; \
-	    for kind in frame-contract frame-shutdown budget-contract; do \
+	    for kind in frame-contract frame-shutdown host-pause budget-contract debugger-stop \
+	                debugger-step debugger-step-frame debugger-other-stops breakpoint-action-removal; do \
 	      "$$program" --lifecycle-test "$$kind" --machine 48 --rom-48 "$$rom" \
 	        --no-autosave-settings --no-sound > /dev/null; \
 	    done; \
@@ -732,6 +918,8 @@ check-legacy-engine-link: unittests/legacyenginelinktest unittests/legacyengines
 	$(top_builddir)/unittests/legacyenginesourcetest --help > /dev/null
 	$(top_builddir)/unittests/legacyenginesourcetest --version > /dev/null
 
+endif # ENABLE_INTERNAL_TESTS
+
 noinst_PROGRAMS += unittests/displaytest
 noinst_PROGRAMS += unittests/sdl2displaytest
 noinst_PROGRAMS += unittests/sdl2scalerstatetest
@@ -754,7 +942,7 @@ AUDIO_TEST_OBJECTS = unittests/audio-cut-0.lo \
                     unittests/audio-cut-1.lo
 CLEANFILES += $(AUDIO_TEST_BINARIES) $(AUDIO_TEST_OBJECTS)
 
-$(AUDIO_TEST_OBJECTS): $(srcdir)/sound.c $(fuse_OBJECTS) $(libfuselegacy_la_OBJECTS)
+$(AUDIO_TEST_OBJECTS): $(srcdir)/sound.c $(fuse_OBJECTS) $(libfuse_la_OBJECTS)
 	$(AM_V_CC)interval=$@; interval=$${interval#unittests/audio-cut-}; \
 	  interval=$${interval%.lo}; \
 	  $(LTCOMPILE) -DFUSE_SOUND_TEST_INTERVAL=$$interval -c -o $@ $(srcdir)/sound.c
@@ -766,13 +954,13 @@ unittests/fuse-audio-8750: unittests/audio-cut-8750.lo
 unittests/fuse-audio-997: unittests/audio-cut-997.lo
 unittests/fuse-audio-1: unittests/audio-cut-1.lo
 
-$(AUDIO_TEST_BINARIES): $(fuse_OBJECTS) $(fuse_DEPENDENCIES) $(libfuselegacy_la_OBJECTS) $(libfuselegacy_la_DEPENDENCIES)
-	$(AM_V_CCLD)objects=; for object in $(libfuselegacy_la_OBJECTS); do \
+$(AUDIO_TEST_BINARIES): $(fuse_OBJECTS) $(fuse_DEPENDENCIES) $(libfuse_la_OBJECTS) $(libfuse_la_DEPENDENCIES)
+	$(AM_V_CCLD)objects=; for object in $(libfuse_la_OBJECTS); do \
 	  case $$object in sound.lo) ;; \
 	    *) objects="$$objects $$object" ;; esac; \
 	  done; \
 	  interval=$@; interval=$${interval#unittests/fuse-audio-}; \
-	  $(fuse_LINK) $(fuse_OBJECTS) $$objects unittests/audio-cut-$$interval.lo $(libfuselegacy_la_LIBADD) $(FUSE_APP_LIBS) $(LIBS)
+	  $(fuse_LINK) $(fuse_OBJECTS) $(FUSE_UI_ADAPTER_OBJECTS) $$objects unittests/audio-cut-$$interval.lo $(libfuse_la_LIBADD) $(FUSE_UI_LIBS) $(FUSE_APP_LIBS) $(LIBS)
 
 check-sound-engine-equivalence: fuse$(EXEEXT) $(AUDIO_TEST_BINARIES)
 	python3 $(srcdir)/unittests/audio-frame-equivalence.py \
@@ -850,10 +1038,10 @@ endif
 
 # A compile-time-instrumented source consumer; production has no failure switch.
 unittests_startupunwindtest_SOURCES = unittests/startupunwindtest.c \
-                                    $(libfuselegacy_la_SOURCES)
+                                    $(libfuse_la_SOURCES)
 unittests_startupunwindtest_CPPFLAGS = $(AM_CPPFLAGS) -DFUSE_STARTUP_TEST
-unittests_startupunwindtest_LDADD = $(libfuselegacy_la_LIBADD)
-unittests_startupunwindtest_DEPENDENCIES = $(libfuselegacy_la_DEPENDENCIES)
+unittests_startupunwindtest_LDADD = $(libfuse_la_LIBADD) $(FUSE_UI_LINK)
+unittests_startupunwindtest_DEPENDENCIES = $(libfuse_la_DEPENDENCIES) $(FUSE_UI_OBJECTS)
 $(unittests_startupunwindtest_OBJECTS): config.h
 .PHONY: check-startup-unwind
 
@@ -883,6 +1071,9 @@ check-startup-unwind: unittests/startupunwindtest
 	  for point in display.ui display.ready machine.selected startup.files \
 	    sound.backend sound.left sound.right sound.mixer.buffers sound.samples; do \
 	    run point $$point; \
+	  done; \
+	  for point in none display.ready machine.selected; do \
+	    "$$program" host-ui "$$point" "$$rom" > /dev/null; \
 	  done; \
 	  run media none; run record none; \
 	  for failure in rom scaler snapshot; do run natural $$failure; done; \

@@ -13,14 +13,16 @@
 #include "fuse-legacy.h"
 #include "infrastructure/startup_test.h"
 #include "machine.h"
+#include "spectrum.h"
 #include "settings.h"
 #include "sound.h"
 #include "sound/blipbuffer.h"
 #include "peripherals/disk/fdd.h"
-#include "ui/uimedia.h"
+#include "peripherals/disk/drive.h"
 
 extern Blip_Buffer *left_buf, *right_buf;
 extern blip_sample_t *samples;
+extern int null_ui_init_calls, null_ui_end_calls, null_ui_event_calls;
 
 #define MODULE_COUNT (STARTUP_MANAGER_MODULE_ZXMMC + 1)
 static startup_manager_module expected[MODULE_COUNT];
@@ -28,7 +30,7 @@ static int depth, target_module = -1, after, injected, occurrence = 1;
 static int point_visits, model_visits, natural_failure;
 static const char *target_point;
 static int media_test, record_test;
-static ui_media_drive_info_t *media_drive;
+static disk_drive_info_t *media_drive;
 
 int
 fuse_startup_test_checkpoint( startup_manager_module module, int completed,
@@ -42,7 +44,7 @@ fuse_startup_test_checkpoint( startup_manager_module module, int completed,
   fuse_shutdown(); /* STARTING must not dispose an initializer's state. */
   if( natural_failure ) settings_current.autosave_settings = 1;
   if( media_test && completed && module == STARTUP_MANAGER_MODULE_MACHINE ) {
-    media_drive = ui_media_drive_find( FUSE_DISK_CONTROLLER_PLUS3, 0 );
+    media_drive = disk_drive_find( FUSE_DISK_CONTROLLER_PLUS3, 0 );
     assert( media_drive && media_drive->fdd );
     assert( !media_drive->fdd->disk.data && !media_drive->fdd->disk.filename );
     media_drive->fdd->disk.data = libspectrum_new( libspectrum_byte, 512 );
@@ -115,6 +117,58 @@ preserved_error( libspectrum_error error, const char *format, va_list ap )
   return error;
 }
 
+static int
+acquire_host_rom( void *context, const char *name, fuse_host_rom *rom )
+{
+  assert( !strcmp( name, "48.rom" ) );
+  rom->data = context;
+  rom->length = 16384;
+  return 0;
+}
+
+static void
+test_host_ui_lifetime( const char *path, const char *point )
+{
+  unsigned char bytes[16384];
+  FILE *file = fopen( path, "rb" );
+  fuse_host_resources resources = { bytes, acquire_host_rom };
+  fuse_host_config *config = fuse_host_config_alloc();
+  fuse_init_result result;
+
+  assert( file );
+  assert( fread( bytes, 1, sizeof( bytes ), file ) == sizeof( bytes ) );
+  assert( !fclose( file ) );
+  assert( !fuse_host_config_set_machine( config, "48" ) );
+  assert( !fuse_host_config_set_sound( config, 0 ) );
+  target_point = strcmp( point, "none" ) ? point : NULL;
+  libspectrum_error_function = preserved_error;
+  result = fuse_host_prepare( config, &resources );
+  fuse_host_config_free( config );
+  assert( result == ( target_point ? FUSE_INIT_FAILED : FUSE_INIT_READY ) );
+  assert( injected == !!target_point );
+  if( !target_point ) {
+    const input_event_t popup = {
+      .type = INPUT_EVENT_KEYPRESS,
+      .types.key = { INPUT_KEY_F5, INPUT_KEY_NONE },
+    };
+    unsigned long budget = machine_current->timings.tstates_per_frame;
+    assert( input_event_dispatch( &popup, INPUT_DISPATCH_READ_TIME ) ==
+            INPUT_DISPATCH_DEFERRED );
+    assert( fuse_run_frame() == FUSE_RUN_COMPLETED );
+    assert( !input_dispatch_pending() && !null_ui_event_calls );
+    libspectrum_dword frames = spectrum_get_frame_count();
+    assert( input_event_dispatch( &popup, INPUT_DISPATCH_READ_TIME ) ==
+            INPUT_DISPATCH_DEFERRED );
+    assert( fuse_run_tstates( budget ) == FUSE_RUN_COMPLETED );
+    assert( spectrum_get_frame_count() == frames + 1 );
+    assert( !input_dispatch_pending() && !null_ui_event_calls );
+  }
+  fuse_shutdown();
+  fuse_shutdown();
+  assert( !depth && !null_ui_init_calls && !null_ui_end_calls );
+  assert( libspectrum_error_function == preserved_error );
+}
+
 int
 main( int argc, char **argv )
 {
@@ -124,6 +178,10 @@ main( int argc, char **argv )
   }
   assert( argc == 4 || argc == 5 );
   const char *kind = argv[1], *target = argv[2];
+  if( !strcmp( kind, "host-ui" ) ) {
+    test_host_ui_lifetime( argv[3], target );
+    return 0;
+  }
   char program[] = "startup-unwind", machine[] = "--machine", model[] = "48";
   char rom[] = "--rom-48", no_save[] = "--no-autosave-settings";
   char output[] = "--automation-output", directory[] = ".";
@@ -196,8 +254,15 @@ main( int argc, char **argv )
   fuse_startup_test_shutdown();
   assert( !depth );
 
+  assert( null_ui_end_calls == null_ui_init_calls );
+  if( target_point && !strcmp( target_point, "display.ui" ) )
+    assert( injected && !null_ui_init_calls );
+  if( ( target_point && !strcmp( target_point, "display.ready" ) ) ||
+      !strcmp( kind, "models" ) ) assert( null_ui_init_calls == 1 );
+
   if( !strcmp( kind, "models" ) ) {
     assert( !result );
+    assert( null_ui_event_calls == 1 );
     printf( "%d\n", model_visits );
     return 0;
   }

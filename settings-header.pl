@@ -105,6 +105,11 @@ void settings_defaults( settings_info *settings );
    to save one setting without the others changed since */
 int settings_read_config( settings_info *settings );
 void settings_copy( settings_info *dest, settings_info *src );
+int settings_check_runtime( const settings_info *candidate, int legacy,
+                            int *update_peripherals, int *rom_only );
+int settings_equal( const settings_info *a, const settings_info *b );
+/* Replace an initialized, owned destination. */
+void settings_replace( settings_info *dest, const settings_info *src );
 
 #define SETTINGS_ROM_COUNT 30
 char **settings_get_rom_setting( settings_info *settings, size_t which,
@@ -118,6 +123,8 @@ int settings_free( settings_info *settings );
 /* End current settings once. Saving requires explicit caller authorization;
    global XML lifetime belongs to the application, not the settings object. */
 void settings_end( int save );
+int settings_current_is_owned( void );
+void settings_dispose_current( void );
 
 int settings_write_config( settings_info *settings );
 

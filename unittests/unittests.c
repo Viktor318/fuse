@@ -85,6 +85,7 @@
 #include "sound/ula_filter.h"
 #include "snapshot.h"
 #include "tape.h"
+#include "ui/ui.h"
 #include "bitmap.h"
 #include "rectangle.h"
 #include "compat.h"
@@ -3374,7 +3375,7 @@ utils_open_loaded_file_test( void )
       utils_file_open_count || utils_file_read_count ) r++;
 
   utils_file_free( &file );
-  tape_close();
+  ui_tape_close();
   compat_file_test_set_hooks( &utils_file_previous_vtable );
   if( r ) printf( "utils_open_loaded_file_test failed\n" );
   return r;
@@ -5742,9 +5743,8 @@ unittests_run( void )
   r += floating_bus_merge_test();
   r += retained_bus_test();
   r += floatingbus_differential_unittest();
-  r += floatingbus_original_unittest();
-  r += floatingbus_visual_unittest();
-  r += floatingbus_performance_fixtures();
+  /* Fixture workflows run separately through check-floatingbus-host, where
+     the engine is READY and host operations are permitted. */
   r += retained_bus_benchmark();
   r += snapshot_copy_from_releases_keyboard_test();
   r += snapshot_copy_from_releases_joystick_test();

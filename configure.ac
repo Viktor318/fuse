@@ -19,12 +19,12 @@ dnl
 dnl E-mail: philip-fuse@shadowmagic.org.uk
 
 dnl Package version
-m4_define([fuse_version], [1.10.1])
+m4_define([fuse_version], [1.10.2])
 
 dnl Product full version
 m4_define([fuse_major_version], [1])
 m4_define([fuse_minor_version], [10])
-m4_define([fuse_micro_version], [1])
+m4_define([fuse_micro_version], [2])
 m4_define([fuse_nano_version],  [0])
 m4_define([fuse_full_version], [fuse_major_version.fuse_minor_version.fuse_micro_version.fuse_nano_version])
 m4_define([fuse_rc_version], [fuse_major_version,fuse_minor_version,fuse_micro_version,fuse_nano_version])
@@ -160,7 +160,7 @@ if test "$prefix" != "NONE"; then
 fi)
 
 dnl Check that libspectrum is available and that it is new enough
-PKG_CHECK_MODULES([LIBSPECTRUM], [libspectrum >= 1.8.0])
+PKG_CHECK_MODULES([LIBSPECTRUM], [libspectrum >= 1.9.0])
 AC_MSG_CHECKING([for the libspectrum filesystem API])
 fuse_save_CPPFLAGS="$CPPFLAGS"
 fuse_save_LIBS="$LIBS"
@@ -217,6 +217,39 @@ AC_COMPILE_IFELSE(
 CPPFLAGS="$ac_save_CPPFLAGS"
 AC_SUBST(LIBSPEC_HAVE_ZLIB)
 
+dnl Optional, intrinsically headless Lua application.
+AC_ARG_WITH([lua],
+  AS_HELP_STRING([--with-lua], [build the headless fuse-lua application]),
+  [lua_host=$withval], [lua_host=no])
+AS_IF([test "$lua_host" != yes && test "$lua_host" != no],
+  [AC_MSG_ERROR([--with-lua accepts yes or no])])
+AC_ARG_VAR([LUA_PKG_CONFIG], [pkg-config module for Lua 5.4 or 5.5])
+AS_IF([test "$lua_host" = yes], [
+  AS_IF([test "$with_gtk" = yes || test "$with_sdl" = yes ||
+         test "$with_win32" = yes || test "$with_fb" = yes ||
+         test "$with_wii" = yes],
+    [AC_MSG_ERROR([the Lua application requires the headless frontend])])
+  AS_IF([test -n "$with_audio_driver" && test "$with_audio_driver" != null &&
+         test "$with_audio_driver" != auto],
+    [AC_MSG_ERROR([the Lua application uses virtual audio, not a device driver])])
+  with_audio_driver=null
+  AS_IF([test -z "$LUA_PKG_CONFIG"], [
+    for module in lua5.5 lua-5.5 lua55 lua5.4 lua-5.4 lua54 lua; do
+      if $PKG_CONFIG --exists "$module >= 5.4 $module < 5.6"; then
+        LUA_PKG_CONFIG=$module
+        break
+      fi
+    done
+  ])
+  AS_IF([test -z "$LUA_PKG_CONFIG"],
+    [AC_MSG_ERROR([Lua 5.4 or 5.5 development files are required for --with-lua])])
+  PKG_CHECK_MODULES([LUA], [$LUA_PKG_CONFIG >= 5.4 $LUA_PKG_CONFIG < 5.6])
+  AC_DEFINE([ENABLE_LUA_HOST], [1], [Build the headless Lua application])
+  AC_DEFINE([UI_NULL], [1], [Defined if null UI is in use])
+  UI=null
+])
+AM_CONDITIONAL([ENABLE_LUA_HOST], [test "$lua_host" = yes])
+
 dnl Select a user interface
 
 dnl Try various UI options; set the `ui' variable when we've got one
@@ -241,6 +274,7 @@ case "$host_os" in
     ;;
 esac
 fi
+if test "$lua_host" = yes; then win32=no; fi
 AC_MSG_RESULT($win32)
 
 if test "$win32" = yes; then
@@ -474,13 +508,14 @@ AM_CONDITIONAL(UI_X, test "$UI" = xlib)
 AM_CONDITIONAL(USE_WIDGET, test x$WIDGET != x)
 AC_SUBST(UI)
 
-dnl Locate common options for widget UIs
-if test -n "$WIDGET"; then
-  OPTIONS_DIR="$WIDGET"
-else
-  OPTIONS_DIR="$UI"
-fi
-AC_SUBST(OPTIONS_DIR)
+dnl Preserve the null frontend's historical default, independently of the
+dnl configured engine capability used by the C sources.
+AC_ARG_ENABLE([internal-tests],
+  AS_HELP_STRING([--enable-internal-tests], [build --unittests support (default: yes for null UI)]),
+  [], [if test "$UI" = null; then enable_internal_tests=yes; else enable_internal_tests=no; fi])
+AS_IF([test "$enable_internal_tests" = yes],
+  [AC_DEFINE([ENABLE_INTERNAL_TESTS], [1], [Build internal unit test support])])
+AM_CONDITIONAL([ENABLE_INTERNAL_TESTS], [test "$enable_internal_tests" = yes])
 
 dnl Check whether to use zlib (the UNIX version is called z, Win32 zdll)
 AC_MSG_CHECKING(whether to use zlib)
@@ -730,6 +765,7 @@ case $audio_driver in
     use_sdl=$sdl_available
     ;;
   directsound)
+    AC_DEFINE([SOUND_DIRECTSOUND], [1], [Use the DirectSound audio backend])
     SOUND_LIBADD='sound/dxsound.lo' SOUND_LIBS='-ldsound -lole32 -ldxguid'
     AC_DEFINE([DIRECTSOUND_VERSION], 0x0700, [DirectX 7 or higher is required])
     ;;
@@ -903,6 +939,12 @@ AC_ARG_ENABLE([automation],
   AS_HELP_STRING([--enable-automation],
                  [enable development automation interface]),
   [automation=$enableval], [automation=no])
+if test "$lua_host" = yes; then
+  if test "$enable_automation" = no; then
+    AC_MSG_ERROR([--with-lua requires the shared automation serializers])
+  fi
+  automation=yes
+fi
 if test "$automation" = yes; then
   if test "$zlib" != yes; then
     AC_MSG_ERROR([development automation requires zlib])

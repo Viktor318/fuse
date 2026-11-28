@@ -42,6 +42,7 @@
 #include "automation/automation.h"
 #endif
 #include "fuse.h"
+#include "fuse-engine.h"
 #include "machines/specplus3.h"
 #include "memory_pages.h"
 #include "peripherals/dck.h"
@@ -59,6 +60,7 @@
 #include "settings.h"
 #include "snapshot.h"
 #include "tape.h"
+#include "tape_internals.h"
 #include "utils.h"
 #include "ayplayer.h"
 #include "ayplaylist.h"
@@ -68,6 +70,7 @@
 void win32_ayplayer_show_for( int turbosound );
 #endif
 #include "ui/uimedia.h"
+#include "peripherals/disk/drive.h"
 
 static void init_path_context( path_context *ctx, utils_aux_type type );
 
@@ -99,9 +102,9 @@ automation_disk_controller_name( fuse_disk_controller controller )
 
 static int
 utils_insert_disk( fuse_disk_controller controller, utils_file *file,
-                   int autoload )
+                   int autoload, fuse_open_request *request )
 {
-  ui_media_drive_info_t *drive = ui_media_drive_find( controller, 0 );
+  disk_drive_info_t *drive = disk_drive_find( controller, 0 );
 #ifdef ENABLE_AUTOMATION
   /* Disk insertion may normalise the loaded image in place, so retain the
      source identity before handing the buffer to the drive. */
@@ -109,7 +112,9 @@ utils_insert_disk( fuse_disk_controller controller, utils_file *file,
     automation_record_disk( file,
                             automation_disk_controller_name( controller ), 0 );
 #endif
-  return drive ? ui_media_drive_insert_file( drive, file, autoload ) : 1;
+  if( !drive ) return 1;
+  return request ? disk_drive_request_open( drive, file, autoload, request ) :
+                   disk_drive_insert_file( drive, file, autoload );
 }
 
 /* Open `filename' and do something sensible with it; autoload tapes
@@ -143,9 +148,9 @@ utils_open_file( const char *filename, int autoload,
   return error;
 }
 
-int
-utils_open_loaded_file( utils_file *file, int autoload,
-                        libspectrum_id_t *type_ptr)
+static int
+open_loaded_file( utils_file *file, int autoload, libspectrum_id_t *type_ptr,
+                  fuse_open_request *request )
 {
   int error;
 
@@ -178,17 +183,28 @@ utils_open_loaded_file( utils_file *file, int autoload,
     return 1;
 
   case LIBSPECTRUM_CLASS_RECORDING:
-    error = rzx_start_playback_from_buffer( file->buffer, file->length );
+    error = request ? rzx_request_open( file, NULL, request ) :
+      rzx_start_playback_from_buffer( file->buffer, file->length );
     break;
 
   case LIBSPECTRUM_CLASS_SNAPSHOT:
-    error = snapshot_read_buffer( file->buffer, file->length, file->type );
+    error = request ? snapshot_request_open( file, request ) :
+      snapshot_read_buffer( file->buffer, file->length, file->type );
+    if( request && request->id ) return error;
     pokemem_find_pokfile( file->filename );
     break;
 
   case LIBSPECTRUM_CLASS_TAPE:
-    error = tape_read_buffer( file->buffer, file->length, file->type,
-                              file->filename, autoload );
+    if( request ) {
+      error = tape_request_insert( file, filename, type, autoload, 1,
+                                   &request->id );
+      if( request->id ) {
+        request->question = FUSE_OPEN_SAVE_TAPE;
+        return error;
+      }
+    } else {
+      error = tape_read_buffer( file->buffer, file->length, type, filename, autoload );
+    }
     pokemem_find_pokfile( file->filename );
     break;
 
@@ -198,25 +214,25 @@ utils_open_loaded_file( utils_file *file, int autoload,
       error = machine_select( LIBSPECTRUM_MACHINE_PLUS3 ); if( error ) break;
     }
 
-    error = utils_insert_disk( FUSE_DISK_CONTROLLER_PLUS3, file, autoload );
+    error = utils_insert_disk( FUSE_DISK_CONTROLLER_PLUS3, file, autoload, request );
     break;
 
   case LIBSPECTRUM_CLASS_DISK_DIDAKTIK:
 
-    error = utils_insert_disk( FUSE_DISK_CONTROLLER_DIDAKTIK, file, autoload );
+    error = utils_insert_disk( FUSE_DISK_CONTROLLER_DIDAKTIK, file, autoload, request );
     break;
 
   case LIBSPECTRUM_CLASS_DISK_PLUSD:
 
     if( periph_is_active( PERIPH_TYPE_DISCIPLE ) )
-      error = utils_insert_disk( FUSE_DISK_CONTROLLER_DISCIPLE, file, autoload );
+      error = utils_insert_disk( FUSE_DISK_CONTROLLER_DISCIPLE, file, autoload, request );
     else
-      error = utils_insert_disk( FUSE_DISK_CONTROLLER_PLUSD, file, autoload );
+      error = utils_insert_disk( FUSE_DISK_CONTROLLER_PLUSD, file, autoload, request );
     break;
 
   case LIBSPECTRUM_CLASS_DISK_OPUS:
 
-    error = utils_insert_disk( FUSE_DISK_CONTROLLER_OPUS, file, autoload );
+    error = utils_insert_disk( FUSE_DISK_CONTROLLER_OPUS, file, autoload, request );
     break;
 
   case LIBSPECTRUM_CLASS_DISK_TRDOS:
@@ -231,26 +247,26 @@ utils_open_loaded_file( utils_file *file, int autoload,
     if( ( machine_current->capabilities & 
           LIBSPECTRUM_MACHINE_CAPABILITY_TRDOS_DISK ) ||
         periph_is_active( PERIPH_TYPE_BETA128 ) ) {
-      error = utils_insert_disk( FUSE_DISK_CONTROLLER_BETA, file, autoload );
+      error = utils_insert_disk( FUSE_DISK_CONTROLLER_BETA, file, autoload, request );
     }
     break;
 
   case LIBSPECTRUM_CLASS_DISK_GENERIC:
     if( machine_current->machine == LIBSPECTRUM_MACHINE_PLUS3 ||
         machine_current->machine == LIBSPECTRUM_MACHINE_PLUS2A )
-      error = utils_insert_disk( FUSE_DISK_CONTROLLER_PLUS3, file, autoload );
+      error = utils_insert_disk( FUSE_DISK_CONTROLLER_PLUS3, file, autoload, request );
     else if( machine_current->machine == LIBSPECTRUM_MACHINE_PENT ||
           machine_current->machine == LIBSPECTRUM_MACHINE_PENT512 ||
           machine_current->machine == LIBSPECTRUM_MACHINE_PENT1024 ||
           machine_current->machine == LIBSPECTRUM_MACHINE_SCORP )
-      error = utils_insert_disk( FUSE_DISK_CONTROLLER_BETA, file, autoload );
+      error = utils_insert_disk( FUSE_DISK_CONTROLLER_BETA, file, autoload, request );
     else
       if( periph_is_active( PERIPH_TYPE_BETA128 ) )
-        error = utils_insert_disk( FUSE_DISK_CONTROLLER_BETA, file, autoload );
+        error = utils_insert_disk( FUSE_DISK_CONTROLLER_BETA, file, autoload, request );
       else if( periph_is_active( PERIPH_TYPE_DISCIPLE ) )
-        error = utils_insert_disk( FUSE_DISK_CONTROLLER_DISCIPLE, file, autoload );
+        error = utils_insert_disk( FUSE_DISK_CONTROLLER_DISCIPLE, file, autoload, request );
       else if( periph_is_active( PERIPH_TYPE_PLUSD ) )
-        error = utils_insert_disk( FUSE_DISK_CONTROLLER_PLUSD, file, autoload );
+        error = utils_insert_disk( FUSE_DISK_CONTROLLER_PLUSD, file, autoload, request );
     break;
 
   case LIBSPECTRUM_CLASS_CARTRIDGE_IF2:
@@ -273,7 +289,8 @@ utils_open_loaded_file( utils_file *file, int autoload,
     }
     break;
 
-  case LIBSPECTRUM_CLASS_HARDDISK:
+  case LIBSPECTRUM_CLASS_HARDDISK: {
+    periph_type controller;
     if( !settings_current.simpleide_active &&
 	!settings_current.zxatasp_active   &&
 	!settings_current.divide_enabled   &&
@@ -284,26 +301,29 @@ utils_open_loaded_file( utils_file *file, int autoload,
       periph_update();
     }
 
-    if( settings_current.zxcf_active ) {
-      error = zxcf_insert( filename );
-    } else if( settings_current.zxatasp_active ) {
-      error = zxatasp_insert( filename, LIBSPECTRUM_IDE_MASTER );
-    } else if( settings_current.simpleide_active ) {
-      error = simpleide_insert( filename, LIBSPECTRUM_IDE_MASTER );
-    } else if( settings_current.divide_enabled ) {
-      error = divide_insert( filename, LIBSPECTRUM_IDE_MASTER );
-    } else if( settings_current.zxmmc_enabled ) {
-      error = zxmmc_insert( filename );
-    } else {
-      error = divmmc_insert( filename );
+    if( settings_current.zxcf_active ) controller = PERIPH_TYPE_ZXCF;
+    else if( settings_current.zxatasp_active ) controller = PERIPH_TYPE_ZXATASP;
+    else if( settings_current.simpleide_active ) controller = PERIPH_TYPE_SIMPLEIDE;
+    else if( settings_current.divide_enabled ) controller = PERIPH_TYPE_DIVIDE;
+    else if( settings_current.zxmmc_enabled ) controller = PERIPH_TYPE_ZXMMC;
+    else controller = PERIPH_TYPE_DIVMMC;
+
+    if( request ) return fuse_mass_storage_request_open( controller, filename, request );
+    switch( controller ) {
+    case PERIPH_TYPE_ZXCF: error = zxcf_insert( filename ); break;
+    case PERIPH_TYPE_ZXATASP: error = zxatasp_insert( filename, LIBSPECTRUM_IDE_MASTER ); break;
+    case PERIPH_TYPE_SIMPLEIDE: error = simpleide_insert( filename, LIBSPECTRUM_IDE_MASTER ); break;
+    case PERIPH_TYPE_DIVIDE: error = divide_insert( filename, LIBSPECTRUM_IDE_MASTER ); break;
+    case PERIPH_TYPE_ZXMMC: error = zxmmc_insert( filename ); break;
+    default: error = divmmc_insert( filename ); break;
     }
-    if( error ) return error;
-    
     break;
+  }
 
   case LIBSPECTRUM_CLASS_AUXILIARY:
     if( type == LIBSPECTRUM_ID_AUX_POK ) {
-      ui_pokemem_selector( filename );
+      if( request ) pokemem_read_loaded( file );
+      else ui_pokemem_selector( filename );
     }
     break;
 
@@ -319,6 +339,25 @@ utils_open_loaded_file( utils_file *file, int autoload,
 
   return 0;
   }
+}
+
+int
+utils_open_loaded_file( utils_file *file, int autoload, libspectrum_id_t *type )
+{
+  return open_loaded_file( file, autoload, type, NULL );
+}
+
+int
+utils_open_file_with_decision( const char *filename, int autoload,
+                               fuse_open_request *request )
+{
+  utils_file file;
+  int error;
+
+  utils_file_init( &file, filename );
+  error = open_loaded_file( &file, autoload, NULL, request );
+  utils_file_free( &file );
+  return error;
 }
 
 /* Request a snapshot file from the user and it */
@@ -675,18 +714,31 @@ utils_read_screen( const char *filename, utils_file *screen )
   return 0;
 }
 
+void
+utils_copy_memory( libspectrum_word start, size_t length,
+                   libspectrum_byte *buffer )
+{
+  size_t i;
+  for( i = 0; i < length; i++ ) buffer[i] = readbyte_internal( start + i );
+}
+
+void
+utils_load_binary( libspectrum_word start, size_t length,
+                   const libspectrum_byte *buffer )
+{
+  size_t i;
+  for( i = 0; i < length; i++ ) writebyte_internal( start + i, buffer[i] );
+}
+
 int
 utils_save_binary( libspectrum_word start, size_t length,
                    const char *filename )
 {
   libspectrum_byte *buffer;
-  size_t i;
-  int error = 0;
+  int error;
 
   buffer = libspectrum_new( libspectrum_byte, length );
-
-  for( i = 0; i < length; i++ )
-    buffer[ i ] = readbyte_internal( start + i );
+  utils_copy_memory( start, length, buffer );
 
   error = utils_write_file( filename, buffer, length );
 

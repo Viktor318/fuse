@@ -34,6 +34,16 @@ v1.10.0-hu.1-ig: 1.10.0). Magának a Fuse-nak a változásai a
   közös fájlrétegén át olvas és ír (a fordítószkript letölti), és belső
   felületet kapott az emulátor vezérléséhez, sok új teszttel. Más a
   felhasználók számára nem változik.
+- Az upstream `master`-ből, a Fuse 1.10.2 felé: az emulátor magja a
+  felhasználói felülettől külön fordul, és más program is vezérelheti
+  (gép, bevitel, kazetta, lemez, Microdrive, IDE/MMC, RZX, pillanatkép,
+  POKE-ok, hibakereső, képernyőkép, videó); a beállításfájl kezelése
+  külön modul; a mag a kérdéseit (mentse-e a módosított kazettát vagy
+  lemezt?) visszaadja, nem maga teszi fel. Ennek a kiadásnak a
+  felhasználói számára semmi sem változik.
+- Javítás az upstream `master`-ből: a hibakereső nem használ felszabadított
+  memóriát, ha egy töréspont parancsai töréspontot törölnek (önmagát, a
+  következőt vagy mindet).
 
 ## v1.10.1-hu.4 – 2026-11-17
 

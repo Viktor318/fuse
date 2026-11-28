@@ -32,6 +32,16 @@ The changes of Fuse itself are in [ChangeLog](ChangeLog).
   shared file layer of the newest libspectrum (the build script fetches
   it), and has an internal interface for driving the emulator, with many
   new tests. Nothing else changes for users.
+- From upstream `master`, on the way to Fuse 1.10.2: the emulator core is
+  built apart from the user interface and can be driven by another
+  program (machine, input, tapes, disks, Microdrives, IDE/MMC, RZX,
+  snapshots, pokes, debugger, screenshots, movies); settings file
+  handling is a module of its own; the core returns its questions (save
+  the changed tape or disk?) instead of asking them itself. For users of
+  this edition nothing changes.
+- Fix from upstream `master`: the debugger no longer uses freed memory
+  when the commands of a breakpoint remove a breakpoint (itself, the next
+  one or all of them).
 
 ## v1.10.1-hu.4 – 2026-11-17
 

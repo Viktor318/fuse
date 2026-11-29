@@ -22,8 +22,7 @@
 
 libfuse_la_SOURCES += unittests/helpers.c unittests/floatingbus.c
 noinst_HEADERS += unittests/helpers.h
-EXTRA_DIST += unittests/fixtures/floatingbus/README.md \
-	unittests/fixtures/floatingbus/.gitignore
+EXTRA_DIST += unittests/fixtures/floatingbus/README.md
 
 LIFECYCLE_CHECK_TARGETS = check-startup-manager
 if ENABLE_AUTOMATION

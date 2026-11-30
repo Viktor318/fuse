@@ -66,6 +66,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/fuse-windows-helpers"
           cp data/win32/check_win32_dll_deps.sh .github/scripts/collect_windows_notices.sh \
+            .github/scripts/stage_windows_sdl_runtime.sh \
             "$RUNNER_TEMP/fuse-windows-helpers/"
 
       - name: Check out requested Fuse revision
@@ -195,6 +196,10 @@ jobs:
           binary=fuse.exe
           test ! -f .libs/fuse.exe || binary=.libs/fuse.exe
           cp "$binary" "$dest/fuse.exe"
+          # sdl2-compat loads SDL3 dynamically, outside the PE import table.
+          if [ "${{ inputs.verify_ui }}" = sdl2 ]; then
+            bash "$helpers/stage_windows_sdl_runtime.sh" "$dest"
+          fi
           bash "$helpers/check_win32_dll_deps.sh" "$dest"
           bash "$helpers/collect_windows_notices.sh" "$dest" "$dest/3rd-party"
           # Tests and libtool wrappers may load DLLs from these locations.

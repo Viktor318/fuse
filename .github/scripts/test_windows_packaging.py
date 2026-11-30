@@ -98,6 +98,48 @@ class DllStagingTests(unittest.TestCase):
         self.assertNotEqual(self.run_staging().returncode, 0)
 
 
+class SdlRuntimeTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name)
+        self.prefix = self.base / "ucrt64"
+        (self.prefix / "bin").mkdir(parents=True)
+        (self.prefix / "bin/SDL2.dll").write_text("SDL2")
+        self.root = self.base / "distribution"
+        self.root.mkdir()
+        tools = self.base / "tools"
+        tools.mkdir()
+        pacman = tools / "pacman"
+        pacman.write_text('#!/bin/sh\nprintf "%s\\n" "$TEST_SDL_PACKAGE"\n')
+        pacman.chmod(0o755)
+        self.env = dict(os.environ, PATH=str(tools) + os.pathsep + os.environ["PATH"],
+                        MINGW_PREFIX=str(self.prefix),
+                        TEST_SDL_PACKAGE="mingw-w64-ucrt-x86_64-sdl2-compat")
+
+    def run_staging(self):
+        script = SCRIPT.parents[2] / ".github/scripts/stage_windows_sdl_runtime.sh"
+        return subprocess.run(["bash", str(script), str(self.root)], env=self.env,
+                              capture_output=True, text=True)
+
+    def test_compat_copies_sdl3(self):
+        (self.prefix / "bin/SDL3.dll").write_text("SDL3")
+        result = self.run_staging()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.root / "SDL3.dll").read_text(), "SDL3")
+
+    def test_compat_requires_sdl3(self):
+        result = self.run_staging()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Missing SDL3.dll", result.stderr)
+
+    def test_native_sdl2_does_not_require_sdl3(self):
+        self.env["TEST_SDL_PACKAGE"] = "mingw-w64-ucrt-x86_64-SDL2"
+        result = self.run_staging()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.root / "SDL3.dll").exists())
+
+
 class CryptoPackageTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

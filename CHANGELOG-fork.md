@@ -42,6 +42,9 @@ The changes of Fuse itself are in [ChangeLog](ChangeLog).
 - Fix from upstream `master`: the debugger no longer uses freed memory
   when the commands of a breakpoint remove a breakpoint (itself, the next
   one or all of them).
+- From upstream `master`: the DivMMC and ZXMMC interfaces share their
+  card handling code, and replacing the card image keeps the selected
+  card.
 
 ## v1.10.1-hu.4 – 2026-11-17
 

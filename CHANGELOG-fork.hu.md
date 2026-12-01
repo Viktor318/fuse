@@ -44,6 +44,9 @@ v1.10.0-hu.1-ig: 1.10.0). Magának a Fuse-nak a változásai a
 - Javítás az upstream `master`-ből: a hibakereső nem használ felszabadított
   memóriát, ha egy töréspont parancsai töréspontot törölnek (önmagát, a
   következőt vagy mindet).
+- Az upstream `master`-ből: a DivMMC és a ZXMMC interfész kártyakezelő
+  kódja közös lett, és a kártyakép cseréje után megmarad a kiválasztott
+  kártya.
 
 ## v1.10.1-hu.4 – 2026-11-17
 

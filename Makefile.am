@@ -169,8 +169,10 @@ EXTRA_libfuse_la_SOURCES =
 
 BUILT_SOURCES = options.h settings.c settings.h
 
-# Rebuild even sources without config.h when the assertion policy changes.
-$(fuse_OBJECTS) $(fuse_lua_OBJECTS) $(libfuse_la_OBJECTS) $(FUSE_UI_OBJECTS) $(SOUND_LIBADD) $(TIMER_LIBADD): config.h
+# BUILT_SOURCES orders default builds, not explicit targets such as libfuse.la.
+# Order generation before compilation, not just before the final archive link.
+# Also rebuild sources without config.h when the assertion policy changes.
+$(fuse_OBJECTS) $(fuse_lua_OBJECTS) $(libfuse_la_OBJECTS) $(FUSE_UI_OBJECTS) $(LEGACY_ENGINE_OBJECTS): config.h $(BUILT_SOURCES)
 
 settings.c: settings.pl settings.dat ui/options.dat
 	$(AM_V_GEN)$(PERL) -I$(srcdir)/perl $(srcdir)/settings.pl $(srcdir)/settings.dat $(srcdir)/ui/options.dat > $@.tmp && mv $@.tmp $@

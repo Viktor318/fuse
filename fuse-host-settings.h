@@ -36,7 +36,13 @@ fuse_init_result fuse_host_prepare_settings(
    adapter-owned presentation and persistence fields must remain unchanged. */
 fuse_host_operation_result fuse_host_copy_settings( settings_info **copy );
 void fuse_host_free_settings( settings_info *copy );
-/* NEEDS_RESET leaves settings unchanged. Resubmit with allow_reset = 1. */
+/* NEEDS_RESET leaves settings unchanged. Resubmit with allow_reset = 1.
+   Changed printer filenames finalize/close the old output and open the new one;
+   NULL disables, empty paths are invalid. Unchanged paths do not reopen.
+   Text appends; graphics appends to compatible Fuse PBM, otherwise overwrites.
+   Printer open/header/seek failure returns MEDIA_ERROR after applying the batch,
+   leaving that output disabled, the new settings retained and the engine usable.
+   Legacy finalization does not report prior write/close errors. */
 fuse_host_operation_result fuse_host_apply_settings(
   const settings_info *candidate, int allow_reset );
 

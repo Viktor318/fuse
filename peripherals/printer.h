@@ -31,5 +31,9 @@ void printer_serial_write( libspectrum_byte b );
 void printer_parallel_strobe_write( int on );
 void printer_parallel_write( libspectrum_word port, libspectrum_byte b );
 void printer_register_startup( void );
+/* Settings application closes changed outputs before replacing settings, then
+   opens their new destinations. Open returns 0 on success (including NULL). */
+void printer_close_output( int graphics );
+int printer_open_output( int graphics );
 
 #endif				/* #ifndef FUSE_PRINTER_H */

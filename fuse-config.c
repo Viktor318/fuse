@@ -26,6 +26,7 @@
 #include "fuse.h"
 #include "machine.h"
 #include "periph.h"
+#include "peripherals/printer.h"
 #include "settings.h"
 #include "utils.h"
 
@@ -186,6 +187,7 @@ fuse_settings_apply( const settings_info *candidate, int allow_reset,
                      int legacy, int *error )
 {
   int update_peripherals, rom_only, needs_reset = 0, i;
+  int graphics_changed, text_changed, printer_error = 0;
   const char *target = NULL;
   settings_info previous;
   *error = 0;
@@ -215,12 +217,35 @@ fuse_settings_apply( const settings_info *candidate, int allow_reset,
     if( needs_reset && !allow_reset ) return FUSE_HOST_OPERATION_NEEDS_RESET;
   }
 
+  graphics_changed =
+    ( candidate->printer_graphics_filename == NULL ) !=
+      ( settings_current.printer_graphics_filename == NULL ) ||
+    ( candidate->printer_graphics_filename &&
+      settings_current.printer_graphics_filename &&
+      strcmp( candidate->printer_graphics_filename,
+              settings_current.printer_graphics_filename ) );
+  text_changed =
+    ( candidate->printer_text_filename == NULL ) !=
+      ( settings_current.printer_text_filename == NULL ) ||
+    ( candidate->printer_text_filename &&
+      settings_current.printer_text_filename &&
+      strcmp( candidate->printer_text_filename,
+              settings_current.printer_text_filename ) );
+
   if( !rom_only ) fuse_emulation_pause();
+  /* Finalization must still see the old filenames. Only changed destinations
+     are reopened; applying unchanged settings has no filesystem side effects. */
+  if( graphics_changed ) printer_close_output( 1 );
+  if( text_changed ) printer_close_output( 0 );
   settings_replace( &settings_current, candidate );
   if( target ) *error = machine_select_id( target );
   else if( update_peripherals && periph_update() ) *error = machine_reset( 1 );
+  if( graphics_changed ) printer_error |= printer_open_output( 1 );
+  if( text_changed ) printer_error |= printer_open_output( 0 );
   if( !rom_only && fuse_emulation_unpause() ) *error = 1;
-  return *error ? FUSE_HOST_OPERATION_FAILED : FUSE_HOST_OPERATION_OK;
+  if( *error ) return FUSE_HOST_OPERATION_FAILED;
+  return printer_error ? FUSE_HOST_OPERATION_MEDIA_ERROR :
+                         FUSE_HOST_OPERATION_OK;
 }
 
 fuse_host_operation_result

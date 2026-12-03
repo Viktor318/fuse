@@ -17,6 +17,8 @@
 */
 
 #include "host-operations.h"
+#include "fuse-host-settings.h"
+#include "peripherals/printer.h"
 
 static void
 compare_screenshot_files( const char *host, const char *legacy )
@@ -58,6 +60,85 @@ check_svg_document( const char *path, int drawing )
 
 #endif
 
+static void
+print_serial_byte( unsigned char byte )
+{
+  printer_serial_write( 0 );
+  for( int i = 0; i < 8; ++i )
+    printer_serial_write( ( byte & ( 1 << i ) ) ? 8 : 0 );
+  printer_serial_write( 8 );
+}
+
+static fuse_host_operation_result
+set_printer_destination( int graphics, const char *path )
+{
+  settings_info *candidate;
+  fuse_host_operation_result result;
+  assert( fuse_host_copy_settings( &candidate ) == OK );
+  settings_set_string( graphics ? &candidate->printer_graphics_filename :
+                                 &candidate->printer_text_filename, path );
+  result = fuse_host_apply_settings( candidate, 0 );
+  fuse_host_free_settings( candidate );
+  return result;
+}
+
+static void
+check_printer_output( void )
+{
+  settings_info *candidate, *observed;
+  utils_file file;
+  static const unsigned char pbm[] = "P4\n256          1\n"
+    "01234567890123456789012345678901";
+  FILE *stream;
+
+  assert( set_printer_destination( 0, "" ) ==
+          FUSE_HOST_OPERATION_INVALID_ARGUMENT );
+  assert( fuse_host_copy_settings( &candidate ) == OK );
+  candidate->printer = 1;
+  assert( fuse_host_apply_settings( candidate, 0 ) == OK );
+  fuse_host_free_settings( candidate );
+  assert( fuse_host_set_paused( 1 ) == OK );
+  assert( set_printer_destination( 0, "printer.txt" ) == OK );
+  print_serial_byte( 'A' );
+  /* Applying the same settings leaves the output alone. */
+  assert( set_printer_destination( 0, "printer.txt" ) == OK );
+  print_serial_byte( 'B' );
+  stream = fopen( "printer.pbm", "wb" );
+  assert( stream );
+  assert( fwrite( pbm, 1, sizeof(pbm) - 1, stream ) == sizeof(pbm) - 1 );
+  assert( !fclose( stream ) );
+  assert( set_printer_destination( 1, "printer.pbm" ) == OK );
+  assert( set_printer_destination( 1, "printer.pbm" ) == OK );
+  assert( set_printer_destination( 1, NULL ) == OK );
+  assert( !utils_read_file( "printer.pbm", &file ) );
+  assert( file.length == sizeof(pbm) - 1 &&
+          !memcmp( file.buffer, pbm, file.length ) );
+  utils_file_free( &file );
+  assert( !remove( "printer.pbm" ) );
+  /* Reconfiguring graphics did not close or disable text. */
+  print_serial_byte( 'C' );
+  assert( set_printer_destination( 0, "missing-directory/printer.txt" ) ==
+          FUSE_HOST_OPERATION_MEDIA_ERROR );
+  /* The failed destination was applied. An unchanged batch must not retry IO. */
+  assert( set_printer_destination( 0, "missing-directory/printer.txt" ) == OK );
+  assert( fuse_host_copy_settings( &observed ) == OK );
+  assert( !strcmp( observed->printer_text_filename,
+                   "missing-directory/printer.txt" ) );
+  assert( !observed->printer_graphics_filename );
+  fuse_host_free_settings( observed );
+  print_serial_byte( 'X' ); /* Failed output stays disabled. */
+  assert( set_printer_destination( 0, "printer.txt" ) == OK );
+  print_serial_byte( 'D' );
+  assert( set_printer_destination( 0, NULL ) == OK );
+  print_serial_byte( 'X' );
+  assert( !utils_read_file( "printer.txt", &file ) );
+  assert( file.length == 4 && !memcmp( file.buffer, "ABCD", 4 ) );
+  utils_file_free( &file );
+  assert( !remove( "printer.txt" ) );
+  assert( fuse_run_frame() == FUSE_RUN_PAUSED );
+  assert( fuse_host_set_paused( 0 ) == OK );
+}
+
 void
 check_profile( void )
 {
@@ -65,6 +146,7 @@ check_profile( void )
   int active;
   unsigned char nop = 0;
 
+  check_printer_output();
   assert( fuse_host_copy_profile_state( &active ) == OK && !active );
   assert( fuse_host_finish_profile( "unused.csv" ) ==
           FUSE_HOST_OPERATION_INVALID_ARGUMENT );

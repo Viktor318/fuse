@@ -31,15 +31,27 @@ compare_screenshot_files( const char *host, const char *legacy )
 }
 
 #ifdef HAVE_LIB_XML2
+/* utils_file buffers need not be NUL-terminated. Avoid depending on real GLib
+   for this bounded search so the shared fixture also builds with fake GLib. */
+static int
+contains_bytes( const utils_file *file, const char *text )
+{
+  size_t length = strlen( text );
+  if( file->length < length ) return 0;
+  for( size_t i = 0; i <= file->length - length; ++i )
+    if( !memcmp( file->buffer + i, text, length ) ) return 1;
+  return 0;
+}
+
 static void
 check_svg_document( const char *path, int drawing )
 {
   utils_file file;
   assert( !utils_read_file( path, &file ) );
-  assert( g_strstr_len( (const char *)file.buffer, file.length, "<svg" ) );
-  assert( g_strstr_len( (const char *)file.buffer, file.length, "</svg>" ) );
+  assert( contains_bytes( &file, "<svg" ) );
+  assert( contains_bytes( &file, "</svg>" ) );
   if( drawing )
-    assert( g_strstr_len( (const char *)file.buffer, file.length, "<line " ) );
+    assert( contains_bytes( &file, "<line " ) );
   utils_file_free( &file );
   assert( !remove( path ) );
 }

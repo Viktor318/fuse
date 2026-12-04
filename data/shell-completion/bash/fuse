@@ -196,8 +196,8 @@ _fuse()
             --composite-filter-sharpness --compress-rzx
             --confirm-actions --covox
             --debugger-command --detect-loader --didaktik80
-            --didaktik80disk --disciple --discipledisk --disk-ask-merge
-            --disk-try-merge --divide --divide-masterfile
+            --didaktik80disk --disciple --discipledisk --disciple-inhibit
+            --disk-ask-merge --disk-try-merge --divide --divide-masterfile
             --divide-slavefile --divide-write-protect --divmmc --divmmc-file
             --divmmc-write-protect --dock
             --doublescan-mode --drive-40-max-track
@@ -240,7 +240,7 @@ _fuse()
             --no-bw-tv --no-cmos-z80 --no-competition-mode
             --no-compress-rzx --no-confirm-actions --no-covox
             --no-detect-loader
-            --no-didaktik80 --no-disciple --no-disk-ask-merge
+            --no-didaktik80 --no-disciple --no-disciple-inhibit --no-disk-ask-merge
             --no-divide --no-divide-write-protect --no-divmmc
             --no-divmmc-write-protect --no-embed-snapshot
             --no-fastload --no-fuller --no-full-screen --no-interface1

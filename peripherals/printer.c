@@ -41,6 +41,7 @@
 #include "memory_pages.h"
 #include "module.h"
 #include "printer.h"
+#include "peripherals/disk/disciple.h"
 #include "settings.h"
 #include "ui/ui.h"
 
@@ -483,8 +484,9 @@ frames++;
 static libspectrum_byte printer_zxp_read(libspectrum_word port GCC_UNUSED,
 				         libspectrum_byte *attached)
 {
-/* Connection is controlled by the ZX Printer peripheral option. */
-if(plusd_available)
+/* Connection is controlled by the ZX Printer peripheral option.
+   Disk interfaces take precedence over the overlapping ZX Printer ports. */
+if(plusd_available || disciple_available)
   return(0xff);
 
 *attached = 0xff; /* TODO: check this */
@@ -531,7 +533,7 @@ else
 static void printer_zxp_write(libspectrum_word port GCC_UNUSED,
                               libspectrum_byte b)
 {
-if(plusd_available)
+if(plusd_available || disciple_available)
   return;
 if(!zxpspeed)
   {

@@ -30,17 +30,17 @@ check_PROGRAMS += unittests/hostservicestest
 unittests_hostservicestest_SOURCES = unittests/hostservices.c automation/host-services.c
 unittests_hostservicestest_CPPFLAGS = $(AM_CPPFLAGS)
 LIFECYCLE_CHECK_TARGETS += check-host-services
-.PHONY: check-host-services
+PHONY_TARGETS += check-host-services
 check-host-services: unittests/hostservicestest
 	./unittests/hostservicestest$(EXEEXT)
 endif
 if ENABLE_LUA_HOST
 LIFECYCLE_CHECK_TARGETS += check-lua-host
-.PHONY: check-lua-host
+PHONY_TARGETS += check-lua-host
 check-lua-host: fuse-lua$(EXEEXT) fuse$(EXEEXT)
 	python3 $(srcdir)/unittests/lua_host.py ./fuse-lua$(EXEEXT) ./fuse$(EXEEXT) $(abs_top_srcdir)/roms
 endif
-.PHONY: $(LIFECYCLE_CHECK_TARGETS) check-legacy-engine-link check-startup-ownership
+PHONY_TARGETS += $(LIFECYCLE_CHECK_TARGETS) check-legacy-engine-link check-startup-ownership
 
 # Per-test CPPFLAGS give shared sources distinct non-Libtool object names.
 noinst_PROGRAMS += unittests/startupmanagertest
@@ -54,7 +54,7 @@ check-startup-manager: unittests/startupmanagertest
 
 INPUT_CHECK_TARGETS = check-input-refresh check-input-dispatch \
                       check-keyboard-refresh check-sdl2-events
-.PHONY: $(INPUT_CHECK_TARGETS)
+PHONY_TARGETS += $(INPUT_CHECK_TARGETS)
 
 noinst_PROGRAMS += unittests/keyboardrefreshtest
 unittests_keyboardrefreshtest_SOURCES = unittests/keyboardrefreshtest.c \
@@ -319,7 +319,7 @@ TAPE_TEST_UI_OBJECTS = $(FUSE_UI_MENU_OBJECTS) $(FUSE_UI_MEDIA_OBJECTS) \
 unittests_tapesaveuitest_LDADD = libfuse.la $(TAPE_TEST_UI_OBJECTS) $(FUSE_UI_LIBS)
 unittests_tapesaveuitest_DEPENDENCIES = libfuse.la $(TAPE_TEST_UI_OBJECTS)
 LIFECYCLE_CHECK_TARGETS += check-tape-save-ui
-.PHONY: check-tape-save-ui
+PHONY_TARGETS += check-tape-save-ui
 check-tape-save-ui: unittests/tapesaveuitest
 	@set -e; program="$(abs_top_builddir)/unittests/tapesaveuitest$(EXEEXT)"; \
 	  rom="$(abs_top_srcdir)/roms/48.rom"; \
@@ -332,7 +332,7 @@ check_PROGRAMS += unittests/taperecordtest
 unittests_taperecordtest_SOURCES = unittests/taperecordtest.c
 unittests_taperecordtest_LDADD = libfuse.la $(FUSE_UI_LINK)
 LIFECYCLE_CHECK_TARGETS += check-tape-recording
-.PHONY: check-tape-recording
+PHONY_TARGETS += check-tape-recording
 check-tape-recording: unittests/taperecordtest
 	@set -e; program="$(abs_top_builddir)/unittests/taperecordtest$(EXEEXT)"; \
 	  tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' 0 1 2 3 15; \
@@ -352,7 +352,7 @@ unittests_floppysavelegacytest_CPPFLAGS = $(AM_CPPFLAGS) -DFUSE_MEDIA_SAVE_BASEL
 unittests_floppysavelegacytest_LDADD = $(unittests_floppysaveuitest_LDADD)
 unittests_floppysavelegacytest_DEPENDENCIES = $(unittests_floppysaveuitest_DEPENDENCIES)
 LIFECYCLE_CHECK_TARGETS += check-floppy-save-ui
-.PHONY: check-floppy-save-ui
+PHONY_TARGETS += check-floppy-save-ui
 check-floppy-save-ui: unittests/floppysaveuitest unittests/floppysavelegacytest
 	@set -e; root="$(abs_top_builddir)/unittests"; rom="$(abs_top_srcdir)/roms/48.rom"; \
 	  tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' 0 1 2 3 15; \
@@ -393,7 +393,7 @@ unittests_nullhostsource_DEPENDENCIES = $(libfuse_la_DEPENDENCIES) $(NULL_HOST_U
 $(unittests_nullhostsource_OBJECTS): config.h
 
 LIFECYCLE_CHECK_TARGETS += check-null-host
-.PHONY: check-null-host
+PHONY_TARGETS += check-null-host
 
 check-null-host: unittests/nullhostlink unittests/nullhostsource unittests/nullhostcodec unittests/legacyenginelinktest
 	@set -e; root="$(abs_top_builddir)/unittests"; roms="$(abs_top_srcdir)/roms"; \
@@ -680,9 +680,9 @@ check-null-host: unittests/nullhostlink unittests/nullhostsource unittests/nullh
 
 LIFECYCLE_CHECK_TARGETS += check-legacy-engine-link check-startup-ownership \
                            check-legacy-lifecycle check-host-prepare
-.PHONY: check-legacy-lifecycle check-host-prepare check-host-operations
+PHONY_TARGETS += check-legacy-lifecycle check-host-prepare check-host-operations
 LIFECYCLE_CHECK_TARGETS += check-host-operations check-snapshot-file
-.PHONY: check-snapshot-file
+PHONY_TARGETS += check-snapshot-file
 
 check-snapshot-file: unittests/legacyenginelinktest unittests/legacyenginesourcetest
 	@set -e; root="$(abs_top_builddir)/unittests"; \
@@ -697,7 +697,7 @@ check-snapshot-file: unittests/legacyenginelinktest unittests/legacyenginesource
 	  echo 'Host/legacy snapshot saves, formats, IO failures, pause and cleanup passed for both consumers'
 
 LIFECYCLE_CHECK_TARGETS += check-floatingbus-host
-.PHONY: check-floatingbus-host
+PHONY_TARGETS += check-floatingbus-host
 check-floatingbus-host: unittests/legacyenginelinktest
 	@set -e; root="$(abs_top_builddir)/unittests"; \
 	  src="$(abs_top_srcdir)"; \
@@ -978,7 +978,7 @@ unittests_startupunwindtest_CPPFLAGS = $(AM_CPPFLAGS) -DFUSE_STARTUP_TEST
 unittests_startupunwindtest_LDADD = $(libfuse_la_LIBADD) $(FUSE_UI_LINK)
 unittests_startupunwindtest_DEPENDENCIES = $(libfuse_la_DEPENDENCIES) $(FUSE_UI_OBJECTS)
 $(unittests_startupunwindtest_OBJECTS): config.h
-.PHONY: check-startup-unwind
+PHONY_TARGETS += check-startup-unwind
 
 if UI_NULL
 if ENABLE_AUTOMATION

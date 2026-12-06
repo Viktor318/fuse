@@ -298,15 +298,15 @@ check-metrics:
 
 # Inspect the configured source/object boundary without a separate manifest.
 # Special objects retain their recipes (notably the two scaler data sizes).
-.PHONY: print-legacy-engine-inputs
+PHONY_TARGETS = print-legacy-engine-inputs
 print-legacy-engine-inputs:
 	@printf '%s\n' 'Sources:' $(libfuse_la_SOURCES) \
 	  'Selected adapter objects:' $(FUSE_UI_OBJECTS) \
 	  'Special objects:' $(LEGACY_ENGINE_OBJECTS) \
 	  'External link flags:' '$(FUSE_CORE_LIBS)'
 
-.PHONY: metrics check-metrics check-sfifo check-coreaudio
-.PHONY: install-win32 install-win32-strip dist-win32 dist-win32-dir \
+PHONY_TARGETS += metrics check-metrics check-sfifo check-coreaudio
+PHONY_TARGETS += install-win32 install-win32-strip dist-win32 dist-win32-dir \
 	dist-win32-zip dist-win32-7z dist-win32-exe distclean-win32
 
 
@@ -352,6 +352,10 @@ include ui/win32/Makefile.am
 include ui/xlib/Makefile.am
 include unittests/Makefile.am
 include z80/Makefile.am
+
+# Keep one unconditional rule: older Automake versions warn about overlapping
+# .PHONY declarations inside conditionals in the included makefile fragments.
+.PHONY: $(PHONY_TARGETS)
 
 if ENABLE_INTERNAL_TESTS
 check-local: $(LIFECYCLE_CHECK_TARGETS) $(INPUT_CHECK_TARGETS) check-widget-utf8 $(AUDIO_CHECK_TARGETS) fuse unittests/displaytest unittests/sdl2displaytest unittests/sdl2scalerstatetest unittests/sdl2joysticktest unittests/sdl2mousetest unittests/palcompositetest unittests/scalerexpandtest z80/coretest

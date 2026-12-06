@@ -17,7 +17,7 @@
     <category>Emulator</category>
   </categories>
   <releases>
-    <release date="2026-11-27" version="1.10.2">
+    <release date="2026-12-05" version="1.10.2">
       <description>
         <ul>
           <li>Implemented floating bus behaviour for the Spectrum +2A and +3</li>

@@ -1,4 +1,4 @@
-2026-11-27  Philip Kendall  <philip-fuse@shadowmagic.org.uk>
+2026-12-05  Fredrick Meunier  <fredm@spamcop.net>
 
         * Fuse 1.10.2 released.
 
@@ -46,6 +46,10 @@
           * Separate ZX Printer and serial/parallel printer connection
             controls (fixes bug #277) (thanks, Stuart Brady) (Fredrick
             Meunier).
+
+        * Testing improvements:
+          * Migrate Windows CI builds to MSYS2 UCRT64 and improve Windows
+            test and dependency checks (Fredrick Meunier).
 
         * Various other minor bugfixes.
 

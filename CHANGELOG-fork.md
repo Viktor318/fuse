@@ -45,6 +45,10 @@ The changes of Fuse itself are in [ChangeLog](ChangeLog).
 - From upstream `master`: the DivMMC and ZXMMC interfaces share their
   card handling code, and replacing the card image keeps the selected
   card.
+- From upstream `master` (Fuse 1.10.2): with the DISCiPLE on, the ZX
+  Printer doesn't answer on the ports they share (as with the +D before);
+  a changed printer output file takes effect at once; the manual
+  documents `--disciple-inhibit`.
 
 ## v1.10.1-hu.4 – 2026-11-17
 

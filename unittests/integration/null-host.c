@@ -887,6 +887,83 @@ rs232_session( const char *rx, const char *tx )
   return 0;
 }
 
+static fuse_host_operation_result
+apply_printer_settings( const char *graphics, const char *text )
+{
+  settings_info *candidate;
+  fuse_host_operation_result result = fuse_host_copy_settings( &candidate );
+  if( result != FUSE_HOST_OPERATION_OK ) return result;
+  settings_set_string( &candidate->printer_graphics_filename, graphics );
+  settings_set_string( &candidate->printer_text_filename, text );
+  result = fuse_host_apply_settings( candidate, 0 );
+  fuse_host_free_settings( candidate );
+  return result;
+}
+
+static int
+printer_settings_session( void )
+{
+  static const char graphics[] = "host-printer.pbm";
+  static const char text[] = "host-printer.txt";
+  static const char bad_text[] = "host-printer.pbm/no.txt";
+  static const char header[] = "P4\n256          0\n";
+  settings_info *observed;
+  FILE *file;
+  char buffer[sizeof(header)];
+  size_t length;
+  int matches;
+
+  if( operation( "pause for printer settings", fuse_host_set_paused( 1 ) ) )
+    return 1;
+  if( apply_printer_settings( graphics, "" ) !=
+      FUSE_HOST_OPERATION_INVALID_ARGUMENT ) return 1;
+  if( operation( "set printer destinations",
+                 apply_printer_settings( graphics, text ) ) ||
+      operation( "apply unchanged printer destinations",
+                 apply_printer_settings( graphics, text ) ) ) return 1;
+  /* A regular file cannot be a parent directory, so this reliably fails open.
+     The entire batch is retained, but the engine must remain usable. */
+  if( apply_printer_settings( graphics, bad_text ) !=
+      FUSE_HOST_OPERATION_MEDIA_ERROR ) return 1;
+  if( operation( "copy failed printer settings",
+                 fuse_host_copy_settings( &observed ) ) ) return 1;
+  matches = observed->printer_graphics_filename &&
+    !strcmp( observed->printer_graphics_filename, graphics ) &&
+    observed->printer_text_filename &&
+    !strcmp( observed->printer_text_filename, bad_text );
+  fuse_host_free_settings( observed );
+  if( !matches ||
+      /* Same failed path is a no-op, not an implicit reopen/retry. */
+      operation( "apply unchanged failed destination",
+                 apply_printer_settings( graphics, bad_text ) ) ||
+      operation( "change printer destination after failure",
+                 apply_printer_settings( graphics, text ) ) ||
+      operation( "disable printer destinations",
+                 apply_printer_settings( NULL, NULL ) ) ) return 1;
+  if( operation( "copy disabled printer settings",
+                 fuse_host_copy_settings( &observed ) ) ) return 1;
+  matches = !observed->printer_graphics_filename &&
+            !observed->printer_text_filename;
+  fuse_host_free_settings( observed );
+  if( !matches ) return 1;
+  file = fopen( graphics, "rb" );
+  if( !file ) return 1;
+  length = fread( buffer, 1, sizeof(buffer), file );
+  matches = !ferror( file ) && length == sizeof(header) - 1 &&
+            !memcmp( buffer, header, length );
+  if( fclose( file ) || !matches ) return 1;
+  file = fopen( text, "rb" );
+  if( !file ) return 1;
+  matches = fgetc( file ) == EOF && !ferror( file );
+  if( fclose( file ) || !matches || remove( graphics ) || remove( text ) )
+    return 1;
+  if( fuse_run_frame() != FUSE_RUN_PAUSED ||
+      operation( "resume after printer settings", fuse_host_set_paused( 0 ) ) )
+    return 1;
+  puts( "host: printer settings changed, failed safely and disabled outputs" );
+  return 0;
+}
+
 static int
 runtime_settings_session( unsigned int *frame_turns )
 {
@@ -919,7 +996,8 @@ runtime_settings_session( unsigned int *frame_turns )
       operation( "read back settings", fuse_host_copy_settings( &observed ) ) ) return 1;
   int matches = observed->tape_traps == traps && observed->auto_load == autoload;
   fuse_host_free_settings( observed );
-  if( !matches || fuse_run_frame() != FUSE_RUN_COMPLETED ) return 1;
+  if( !matches || printer_settings_session() ||
+      fuse_run_frame() != FUSE_RUN_COMPLETED ) return 1;
   ++*frame_turns;
   puts( "host: applied runtime settings and completed a frame" );
   return 0;

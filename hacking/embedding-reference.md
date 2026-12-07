@@ -687,6 +687,24 @@ it returns a null ID, then pass a listed ID to Save. A build without PNG support
 returns no IDs. SCR and MLT take no scaler. The null host shows export with
 `--save-screen FORMAT OUTPUT`.
 
+## Printer output destinations
+
+Change `printer_text_filename` or `printer_graphics_filename` in an owned settings
+copy and call `fuse_host_apply_settings()`. Like machine/peripheral changes, the
+settings path detects changed destinations and applies their runtime effects:
+finalize/close the old output before replacing settings, then immediately open
+the new destination. Unchanged filenames have no filesystem side effects.
+NULL disables that output; an empty path is invalid. Destinations must be
+host-authorized through the configured filesystem. Text appends; graphics appends
+to compatible Fuse PBM files, otherwise overwrites. Unchanged outputs are left
+alone; peripherals are not re-registered.
+
+Opening/header/seek failures return MEDIA_ERROR after applying the settings batch,
+retain the new settings, and leave the affected output disabled without rolling
+back other changes. The engine remains usable. Reapplying unchanged settings does
+not retry opening the file. Legacy finalization does not report prior write or
+close errors.
+
 ## Instruction profiling
 
 `fuse_host_start_profile()` starts a fresh instruction profile;

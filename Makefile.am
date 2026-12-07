@@ -200,8 +200,10 @@ EXTRA_libfuse_la_SOURCES =
 
 BUILT_SOURCES = options.h settings.c settings.h
 
-# Rebuild even sources without config.h when the assertion policy changes.
-$(fuse_OBJECTS) $(fuse_lua_OBJECTS) $(libfuse_la_OBJECTS) $(FUSE_UI_OBJECTS) $(SOUND_LIBADD) $(TIMER_LIBADD): config.h
+# BUILT_SOURCES orders default builds, not explicit targets such as libfuse.la.
+# Order generation before compilation, not just before the final archive link.
+# Also rebuild sources without config.h when the assertion policy changes.
+$(fuse_OBJECTS) $(fuse_lua_OBJECTS) $(libfuse_la_OBJECTS) $(FUSE_UI_OBJECTS) $(LEGACY_ENGINE_OBJECTS): config.h $(BUILT_SOURCES)
 
 settings.c: settings.pl settings.dat ui/options.dat
 	$(AM_V_GEN)$(PERL) -I$(srcdir)/perl $(srcdir)/settings.pl $(srcdir)/settings.dat $(srcdir)/ui/options.dat > $@.tmp && mv $@.tmp $@
@@ -358,15 +360,15 @@ check-metrics:
 
 # Inspect the configured source/object boundary without a separate manifest.
 # Special objects retain their recipes (notably the two scaler data sizes).
-.PHONY: print-legacy-engine-inputs
+PHONY_TARGETS = print-legacy-engine-inputs
 print-legacy-engine-inputs:
 	@printf '%s\n' 'Sources:' $(libfuse_la_SOURCES) \
 	  'Selected adapter objects:' $(FUSE_UI_OBJECTS) \
 	  'Special objects:' $(LEGACY_ENGINE_OBJECTS) \
 	  'External link flags:' '$(FUSE_CORE_LIBS)'
 
-.PHONY: metrics check-metrics check-sfifo check-coreaudio
-.PHONY: install-win32 install-win32-strip dist-win32 dist-win32-dir \
+PHONY_TARGETS += metrics check-metrics check-sfifo check-coreaudio
+PHONY_TARGETS += install-win32 install-win32-strip dist-win32 dist-win32-dir \
 	dist-win32-zip dist-win32-7z dist-win32-exe distclean-win32
 
 
@@ -412,6 +414,10 @@ include ui/win32/Makefile.am
 include ui/xlib/Makefile.am
 include unittests/Makefile.am
 include z80/Makefile.am
+
+# Keep one unconditional rule: older Automake versions warn about overlapping
+# .PHONY declarations inside conditionals in the included makefile fragments.
+.PHONY: $(PHONY_TARGETS)
 
 if ENABLE_INTERNAL_TESTS
 check-local: $(LIFECYCLE_CHECK_TARGETS) $(INPUT_CHECK_TARGETS) check-widget-utf8 $(AUDIO_CHECK_TARGETS) fuse unittests/displaytest unittests/sdl2displaytest unittests/sdl2scalerstatetest unittests/sdl2joysticktest unittests/sdl2mousetest unittests/win32fullscreentest unittests/palcompositetest unittests/scalerexpandtest z80/coretest

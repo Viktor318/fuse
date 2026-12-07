@@ -47,6 +47,10 @@ v1.10.0-hu.1-ig: 1.10.0). Magának a Fuse-nak a változásai a
 - Az upstream `master`-ből: a DivMMC és a ZXMMC interfész kártyakezelő
   kódja közös lett, és a kártyakép cseréje után megmarad a kiválasztott
   kártya.
+- Az upstream `master`-ből (Fuse 1.10.2): bekapcsolt DISCiPLE mellett a
+  ZX Printer nem válaszol a közös portokon (ahogy eddig a +D mellett); a
+  nyomtató kimeneti fájljának változása azonnal érvényes; a kézikönyvben
+  szerepel a `--disciple-inhibit` kapcsoló.
 
 ## v1.10.1-hu.4 – 2026-11-17
 

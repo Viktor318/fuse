@@ -41,6 +41,7 @@
 #include "memory_pages.h"
 #include "module.h"
 #include "printer.h"
+#include "peripherals/disk/disciple.h"
 #include "settings.h"
 #include "ui/ui.h"
 
@@ -346,6 +347,30 @@ if(printer_text_file)
 }
 
 
+void
+printer_close_output( int graphics )
+{
+  if( graphics ) printer_zxp_end();
+  else printer_text_end();
+}
+
+int
+printer_open_output( int graphics )
+{
+  if( graphics ) {
+    /* Do not register modules again or reset the unrelated text transport. */
+    zxpstylus = zxpspeed = zxpheight = zxpnewspeed = zxplineofchar = 0;
+    zxppixel = -1;
+    printer_graphics_file = NULL;
+    printer_graphics_enabled =
+      settings_current.printer_graphics_filename != NULL;
+    return printer_graphics_enabled && !printer_zxp_open_file();
+  }
+  printer_text_file = NULL;
+  printer_text_enabled = settings_current.printer_text_filename != NULL;
+  return printer_text_enabled && !printer_text_open_file();
+}
+
 /* output the last line printed as text. */
 static void printer_zxp_output_as_text(void)
 {
@@ -459,8 +484,9 @@ frames++;
 static libspectrum_byte printer_zxp_read(libspectrum_word port GCC_UNUSED,
 				         libspectrum_byte *attached)
 {
-/* Connection is controlled by the ZX Printer peripheral option. */
-if(plusd_available)
+/* Connection is controlled by the ZX Printer peripheral option.
+   Disk interfaces take precedence over the overlapping ZX Printer ports. */
+if(plusd_available || disciple_available)
   return(0xff);
 
 *attached = 0xff; /* TODO: check this */
@@ -507,7 +533,7 @@ else
 static void printer_zxp_write(libspectrum_word port GCC_UNUSED,
                               libspectrum_byte b)
 {
-if(plusd_available)
+if(plusd_available || disciple_available)
   return;
 if(!zxpspeed)
   {

@@ -1065,6 +1065,10 @@ while( <$runtime_options> ) {
   }
 }
 close $runtime_options;
+# Host-authorized printer destinations have runtime effects applied by
+# fuse_settings_apply(), rather than a separate reopen operation.
+$runtime{$_}{kind} = 'Entry'
+  for qw(printer_graphics_filename printer_text_filename);
 
 print << 'CODE';
 int
@@ -1095,6 +1099,8 @@ for my $field ( sort keys %runtime ) {
     my $valid = join ' && ', map { "strcmp( candidate->$field, \"$_\" )" } @values;
     print "  if( !legacy && candidate->$field && ( $valid ) &&\n";
     print "      ( !settings_current.$field || strcmp( candidate->$field, settings_current.$field ) ) ) return 0;\n";
+  } elsif( $field =~ /^printer_(graphics|text)_filename$/ ) {
+    print "  if( candidate->$field && !*candidate->$field ) return 0;\n";
   } elsif( $field eq 'frame_rate' || $field eq 'emulation_speed' ) {
     print "  if( !legacy && candidate->$field != settings_current.$field && candidate->$field < 1 ) return 0;\n";
   }

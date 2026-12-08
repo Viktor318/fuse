@@ -279,7 +279,7 @@ if ENABLE_INTERNAL_TESTS
 check_PROGRAMS += unittests/legacyenginelinktest unittests/legacyenginesourcetest \
                   unittests/startupownershiptest
 unittests_startupownershiptest_SOURCES = unittests/startupownershiptest.c
-unittests_startupownershiptest_LDADD = libfuse.la $(FUSE_UI_LINK)
+unittests_startupownershiptest_LDADD = libfuse.la $(FUSE_UI_LINK) $(FUSE_CORE_LIBS)
 host_operation_test_files = \
   unittests/integration/host-operations.h \
   unittests/integration/host-operations-main.c \
@@ -297,7 +297,7 @@ unittests_legacyenginelinktest_SOURCES = unittests/legacyenginetest.c \
                                        unittests/snapshotfiletest.c \
                                        unittests/filesystemtest.c \
                                        unittests/legacylifecycletest.c
-unittests_legacyenginelinktest_LDADD = libfuse.la $(FUSE_UI_LINK)
+unittests_legacyenginelinktest_LDADD = libfuse.la $(FUSE_UI_LINK) $(FUSE_CORE_LIBS)
 unittests_legacyenginesourcetest_SOURCES = unittests/legacyenginetest.c \
                                         unittests/hostpreparetest.c \
                                         $(host_operation_test_files) \
@@ -306,7 +306,7 @@ unittests_legacyenginesourcetest_SOURCES = unittests/legacyenginetest.c \
                                         unittests/legacylifecycletest.c \
                                         $(libfuse_la_SOURCES)
 unittests_legacyenginesourcetest_CPPFLAGS = $(AM_CPPFLAGS)
-unittests_legacyenginesourcetest_LDADD = $(libfuse_la_LIBADD) $(FUSE_UI_LINK)
+unittests_legacyenginesourcetest_LDADD = $(libfuse_la_LIBADD) $(FUSE_UI_LINK) $(FUSE_CORE_LIBS)
 unittests_legacyenginesourcetest_DEPENDENCIES = $(libfuse_la_DEPENDENCIES) $(FUSE_UI_OBJECTS)
 $(unittests_legacyenginesourcetest_OBJECTS): config.h
 
@@ -316,7 +316,7 @@ check_PROGRAMS += unittests/tapesaveuitest
 unittests_tapesaveuitest_SOURCES = unittests/tapesaveuitest.c unittests/tapesaveui.c
 TAPE_TEST_UI_OBJECTS = $(FUSE_UI_MENU_OBJECTS) $(FUSE_UI_MEDIA_OBJECTS) \
                        $(FUSE_UI_SETTINGS_OBJECTS) $(FUSE_UI_BACKEND_OBJECTS)
-unittests_tapesaveuitest_LDADD = libfuse.la $(TAPE_TEST_UI_OBJECTS) $(FUSE_UI_LIBS)
+unittests_tapesaveuitest_LDADD = libfuse.la $(TAPE_TEST_UI_OBJECTS) $(FUSE_UI_LIBS) $(FUSE_CORE_LIBS)
 unittests_tapesaveuitest_DEPENDENCIES = libfuse.la $(TAPE_TEST_UI_OBJECTS)
 LIFECYCLE_CHECK_TARGETS += check-tape-save-ui
 PHONY_TARGETS += check-tape-save-ui
@@ -330,7 +330,7 @@ check-tape-save-ui: unittests/tapesaveuitest
 # Real recorder with controlled append failures and selected-menu reentry.
 check_PROGRAMS += unittests/taperecordtest
 unittests_taperecordtest_SOURCES = unittests/taperecordtest.c
-unittests_taperecordtest_LDADD = libfuse.la $(FUSE_UI_LINK)
+unittests_taperecordtest_LDADD = libfuse.la $(FUSE_UI_LINK) $(FUSE_CORE_LIBS)
 LIFECYCLE_CHECK_TARGETS += check-tape-recording
 PHONY_TARGETS += check-tape-recording
 check-tape-recording: unittests/taperecordtest
@@ -345,7 +345,7 @@ unittests_floppysaveuitest_SOURCES = unittests/floppysaveuitest.c unittests/flop
 unittests_floppysaveuitest_CPPFLAGS = $(AM_CPPFLAGS)
 FLOPPY_TEST_UI_OBJECTS = $(FUSE_UI_ENTRY_OBJECTS) $(FUSE_UI_MENU_OBJECTS) \
                          $(FUSE_UI_SETTINGS_OBJECTS) $(FUSE_UI_BACKEND_OBJECTS)
-unittests_floppysaveuitest_LDADD = libfuse.la $(FLOPPY_TEST_UI_OBJECTS) $(FUSE_UI_LIBS)
+unittests_floppysaveuitest_LDADD = libfuse.la $(FLOPPY_TEST_UI_OBJECTS) $(FUSE_UI_LIBS) $(FUSE_CORE_LIBS)
 unittests_floppysaveuitest_DEPENDENCIES = libfuse.la $(FLOPPY_TEST_UI_OBJECTS)
 unittests_floppysavelegacytest_SOURCES = $(unittests_floppysaveuitest_SOURCES)
 unittests_floppysavelegacytest_CPPFLAGS = $(AM_CPPFLAGS) -DFUSE_MEDIA_SAVE_BASELINE
@@ -379,16 +379,16 @@ noinst_HEADERS += unittests/integration/memory-filesystem.h
 check_PROGRAMS += unittests/nullhostlink unittests/nullhostsource unittests/nullhostcodec
 unittests_nullhostcodec_SOURCES = unittests/integration/null-host.c
 unittests_nullhostcodec_CPPFLAGS = $(AM_CPPFLAGS) -DNULL_HOST_SETTINGS_CODEC
-unittests_nullhostcodec_LDADD = libfuse.la $(NULL_HOST_UI_OBJECTS) settings-file.$(OBJEXT) $(FUSE_UI_LIBS)
+unittests_nullhostcodec_LDADD = libfuse.la $(NULL_HOST_UI_OBJECTS) settings-file.$(OBJEXT) $(FUSE_UI_LIBS) $(FUSE_CORE_LIBS)
 unittests_nullhostcodec_DEPENDENCIES = libfuse.la $(NULL_HOST_UI_OBJECTS) settings-file.$(OBJEXT)
 unittests_nullhostlink_SOURCES = unittests/integration/null-host.c
 NULL_HOST_UI_OBJECTS = $(FUSE_UI_ENTRY_OBJECTS) $(FUSE_UI_MENU_OBJECTS) \
                        $(FUSE_UI_MEDIA_OBJECTS) $(FUSE_UI_BACKEND_OBJECTS)
-unittests_nullhostlink_LDADD = libfuse.la $(NULL_HOST_UI_OBJECTS) $(FUSE_UI_LIBS)
+unittests_nullhostlink_LDADD = libfuse.la $(NULL_HOST_UI_OBJECTS) $(FUSE_UI_LIBS) $(FUSE_CORE_LIBS)
 unittests_nullhostlink_DEPENDENCIES = libfuse.la $(NULL_HOST_UI_OBJECTS)
 unittests_nullhostsource_SOURCES = unittests/integration/null-host.c $(libfuse_la_SOURCES)
 unittests_nullhostsource_CPPFLAGS = $(AM_CPPFLAGS)
-unittests_nullhostsource_LDADD = $(libfuse_la_LIBADD) $(NULL_HOST_UI_OBJECTS) $(FUSE_UI_LIBS)
+unittests_nullhostsource_LDADD = $(libfuse_la_LIBADD) $(NULL_HOST_UI_OBJECTS) $(FUSE_UI_LIBS) $(FUSE_CORE_LIBS)
 unittests_nullhostsource_DEPENDENCIES = $(libfuse_la_DEPENDENCIES) $(NULL_HOST_UI_OBJECTS)
 $(unittests_nullhostsource_OBJECTS): config.h
 
@@ -901,7 +901,7 @@ $(AUDIO_TEST_BINARIES): $(fuse_OBJECTS) $(fuse_DEPENDENCIES) $(libfuse_la_OBJECT
 	    *) objects="$$objects $$object" ;; esac; \
 	  done; \
 	  interval=$@; interval=$${interval#unittests/fuse-audio-}; \
-	  $(fuse_LINK) $(fuse_OBJECTS) $(FUSE_UI_ADAPTER_OBJECTS) $$objects unittests/audio-cut-$$interval.lo $(libfuse_la_LIBADD) $(FUSE_UI_LIBS) $(FUSE_APP_LIBS) $(LIBS)
+	  $(fuse_LINK) $(fuse_OBJECTS) $(FUSE_UI_ADAPTER_OBJECTS) $$objects unittests/audio-cut-$$interval.lo $(libfuse_la_LIBADD) $(FUSE_UI_LIBS) $(FUSE_APP_LIBS) $(FUSE_CORE_LIBS) $(LIBS)
 
 check-sound-engine-equivalence: fuse$(EXEEXT) $(AUDIO_TEST_BINARIES)
 	python3 $(srcdir)/unittests/audio-frame-equivalence.py \
@@ -975,7 +975,7 @@ endif
 unittests_startupunwindtest_SOURCES = unittests/startupunwindtest.c \
                                     $(libfuse_la_SOURCES)
 unittests_startupunwindtest_CPPFLAGS = $(AM_CPPFLAGS) -DFUSE_STARTUP_TEST
-unittests_startupunwindtest_LDADD = $(libfuse_la_LIBADD) $(FUSE_UI_LINK)
+unittests_startupunwindtest_LDADD = $(libfuse_la_LIBADD) $(FUSE_UI_LINK) $(FUSE_CORE_LIBS)
 unittests_startupunwindtest_DEPENDENCIES = $(libfuse_la_DEPENDENCIES) $(FUSE_UI_OBJECTS)
 $(unittests_startupunwindtest_OBJECTS): config.h
 PHONY_TARGETS += check-startup-unwind

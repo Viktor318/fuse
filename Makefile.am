@@ -63,7 +63,7 @@ FUSE_UI_OBJECTS = $(FUSE_UI_CFILES:.c=.$(OBJEXT))
 FUSE_UI_ADAPTER_OBJECTS =
 endif
 FUSE_APP_LIBS =
-fuse_LDADD = $(FUSE_UI_ADAPTER_OBJECTS) libfuse.la $(FUSE_UI_LIBS) $(FUSE_APP_LIBS)
+fuse_LDADD = $(FUSE_UI_ADAPTER_OBJECTS) libfuse.la $(FUSE_UI_LIBS) $(FUSE_APP_LIBS) $(FUSE_CORE_LIBS)
 fuse_DEPENDENCIES = libfuse.la $(FUSE_UI_ADAPTER_OBJECTS)
 
 if ENABLE_LUA_HOST
@@ -79,7 +79,7 @@ fuse_lua_SOURCES = \
   automation/lua-options.c \
   $(FUSE_UI_SOURCES)
 fuse_lua_CPPFLAGS = $(AM_CPPFLAGS) $(LUA_CFLAGS)
-fuse_lua_LDADD = libfuse.la $(FUSE_UI_LIBS) $(FUSE_APP_LIBS) $(LUA_LIBS)
+fuse_lua_LDADD = libfuse.la $(FUSE_UI_LIBS) $(FUSE_APP_LIBS) $(FUSE_CORE_LIBS) $(LUA_LIBS)
 fuse_lua_DEPENDENCIES = libfuse.la
 endif
 
@@ -144,7 +144,8 @@ FUSE_CORE_LIBS += $(SDL2_LIBS)
 endif
 
 LEGACY_ENGINE_OBJECTS = $(SOUND_LIBADD) $(TIMER_LIBADD) $(LEGACY_SCALER_OBJECTS)
-libfuse_la_LIBADD = $(LEGACY_ENGINE_OBJECTS) $(FUSE_CORE_LIBS)
+# Keep external archives out of libfuse; consumers link them explicitly.
+libfuse_la_LIBADD = $(LEGACY_ENGINE_OBJECTS)
 libfuse_la_DEPENDENCIES = $(LEGACY_ENGINE_OBJECTS)
 
 if EMSCRIPTEN

@@ -25,7 +25,7 @@
 
 #ifdef HAVE_LIBGEN_H
 #include <libgen.h>
-#endif				/* #ifdef HAVE_LIBGEN_H */
+#endif                          /* #ifdef HAVE_LIBGEN_H */
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,7 +38,14 @@
 
 void get_relative_directory( char *buffer, size_t bufsize );
 
-const char*
+/* Search state values private to the Unix path search state machine:
+   states 0..2 are the fixed search locations handled first, state
+   PATH_STATE_FIRST_DATA_DIR + N selects the Nth $XDG_DATA_DIRS entry,
+   and PATH_STATE_DONE terminates the search. */
+#define PATH_STATE_FIRST_DATA_DIR 3
+#define PATH_STATE_DONE ( -1 )
+
+const char *
 compat_get_temp_path( void )
 {
   const char *dir;
@@ -48,7 +55,7 @@ compat_get_temp_path( void )
   return "/tmp";
 }
 
-const char*
+const char *
 compat_get_fallback_config_path( void )
 {
   const char *dir;
@@ -57,10 +64,11 @@ compat_get_fallback_config_path( void )
 }
 
 /* Fill buffer with `${!xdg_var}/name`, falling back to
-   `$HOME/slug/name` if `${!xdg_var}` is not defined or empty, per XDG
-   guidelines. Returns 0 on success, -1 if neither environment
-   variable provides usable data or the result would be
-   truncated. Does not create directories or cache the result. */
+   `$HOME/slug/name` if `${!xdg_var}` is not defined, empty, or not an
+   absolute path, per the XDG Base Directory Specification. Returns 0 on
+   success, -1 if neither environment variable provides usable data or
+   the result would be truncated. Does not create directories or cache
+   the result. */
 static int
 compat_get_xdg_path( char *buffer, size_t bufsize, const char *xdg_var,
                      const char *slug, const char *name )
@@ -69,7 +77,9 @@ compat_get_xdg_path( char *buffer, size_t bufsize, const char *xdg_var,
   int written;
 
   base = getenv( xdg_var );
-  if( base && base[0] ) {
+  /* XDG variables must hold absolute paths; relative values are
+     invalid and must be ignored */
+  if( base && base[0] == '/' ) {
     written = snprintf( buffer, bufsize, "%s/%s", base, name );
   } else {
     const char *home = getenv( "HOME" );
@@ -82,7 +92,7 @@ compat_get_xdg_path( char *buffer, size_t bufsize, const char *xdg_var,
   return 0;
 }
 
-const char*
+const char *
 compat_get_config_path( void )
 {
   static char *config_path = NULL;
@@ -125,20 +135,60 @@ compat_is_absolute_path( const char *path )
   return path[0] == '/';
 }
 
+/* Extract entry `index` from a colon-separated `dirs` string into
+   `buffer`. Empty and relative entries are invalid per the XDG
+   specification and are ignored (they do not consume an index).
+   Returns 0 on success, -1 if the entry does not exist or would be
+   truncated. */
+static int
+compat_get_data_dirs_entry( const char *dirs, int index, char *buffer,
+                            size_t bufsize )
+{
+  const char *p = dirs;
+  int i = 0;
+
+  while( p && *p ) {
+    const char *end = strchr( p, ':' );
+    size_t length = end ? (size_t)( end - p ) : strlen( p );
+
+    if( length && p[0] == '/' ) {
+      if( i == index ) {
+        if( length + 1 > bufsize ) return -1;
+        memcpy( buffer, p, length );
+        buffer[ length ] = '\0';
+        return 0;
+      }
+      i++;
+    }
+
+    p = end ? end + 1 : NULL;
+  }
+
+  return -1;
+}
+
 int
 compat_get_next_path( path_context *ctx )
 {
   char buffer[ PATH_MAX ];
   const char *path_segment, *path2;
 
-  switch( (ctx->state)++ ) {
+  /* The Unix search state machine: states 0..2 are the fixed locations
+     below; state 3 + N selects the Nth preference-ordered
+     $XDG_DATA_DIRS entry; PATH_STATE_DONE terminates the search. These
+     state values are private to this backend. */
 
-    /* First look relative to the current directory */
+  if( ctx->state == PATH_STATE_DONE ) return 0;
+
+  switch( ctx->state ) {
+
+  /* First look relative to the current directory */
   case 0:
+    ctx->state = 1;
     strncpy( ctx->path, ".", PATH_MAX );
     return 1;
 
-    /* Then relative to the Fuse executable */
+  /* Then relative to the Fuse executable */
   case 1:
 
     switch( ctx->type ) {
@@ -160,29 +210,56 @@ compat_get_next_path( path_context *ctx )
     path2 = dirname( buffer );
     snprintf( ctx->path, PATH_MAX, "%s" FUSE_DIR_SEP_STR "%s", path2,
               path_segment );
+    ctx->state = 2;
     return 1;
 
-    /* User-specific data files directory */
+  /* User-specific data files directory */
   case 2:
+    ctx->state = PATH_STATE_FIRST_DATA_DIR;
     if( compat_get_xdg_path( ctx->path, PATH_MAX, "XDG_DATA_HOME",
                              ".local/share", "fuse" ) ) {
       strncpy( ctx->path, ".", PATH_MAX );
     }
     return 1;
 
-    /* Then where we may have installed the data files */
-  case 3:
+  /* Then each of the preference-ordered data directories from
+     $XDG_DATA_DIRS (defaulting to /usr/local/share:/usr/share per
+     the XDG specification), then where we may have installed the
+     data files. */
+  default:
+
+    if( ctx->state < PATH_STATE_FIRST_DATA_DIR ) goto unknown_state;
+
+    {
+      static const char default_data_dirs[] = "/usr/local/share:" "/usr/share";
+      const char *dirs = getenv( "XDG_DATA_DIRS" );
+      char entry[ PATH_MAX ];
+
+      if( !dirs || !dirs[0] ) dirs = default_data_dirs;
+
+      if( !compat_get_data_dirs_entry( dirs,
+                                       ctx->state - PATH_STATE_FIRST_DATA_DIR,
+                                       entry, sizeof entry ) ) {
+        ctx->state++;
+        snprintf( ctx->path, PATH_MAX, "%s" FUSE_DIR_SEP_STR "fuse", entry );
+        return 1;
+      }
+
+      /* Entries exhausted: finally, where we may have installed the
+         data files. */
+      ctx->state = PATH_STATE_DONE;
 
 #ifndef ROMSDIR
-    path2 = FUSEDATADIR;
-#else				/* #ifndef ROMSDIR */
-    path2 = ctx->type == UTILS_AUXILIARY_ROM ? ROMSDIR : FUSEDATADIR;
-#endif				/* #ifndef ROMSDIR */
-    snprintf( ctx->path, PATH_MAX, "%s", path2 );
-    return 1;
-
-  case 4: return 0;
+      path2 = FUSEDATADIR;
+#else                           /* #ifndef ROMSDIR */
+      path2 = ctx->type == UTILS_AUXILIARY_ROM ? ROMSDIR : FUSEDATADIR;
+#endif                          /* #ifndef ROMSDIR */
+      snprintf( ctx->path, PATH_MAX, "%s", path2 );
+      return 1;
+    }
   }
+
+unknown_state:
   ui_error( UI_ERROR_ERROR, "unknown path_context state %d", ctx->state );
   fuse_abort();
 }

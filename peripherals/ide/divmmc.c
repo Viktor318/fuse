@@ -246,6 +246,10 @@ divmmc_from_snapshot( libspectrum_snap *snap )
 {
   size_t i;
 
+  /* A snapshot restores the whole machine image but contains no MMC
+     protocol state; restart the card from its power-on (idle) state. */
+  xxxmmc_reset( mmc_state );
+
   if( !libspectrum_snap_divmmc_active( snap ) ) return;
 
   settings_current.divmmc_wp =

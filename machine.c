@@ -60,6 +60,16 @@ fuse_machine_info **machine_types = NULL; /* Array of available machines */
 int machine_count = 0;
 
 fuse_machine_info *machine_current = NULL; /* The currently selected machine */
+/* A media operation can return MEDIA_ERROR after a destructive reset fails,
+   without closing the host session. Do not publish that intermediate state. */
+static int reset_complete;
+
+int
+machine_reset_complete( void )
+{
+  return reset_complete;
+}
+
 static int machine_location;	/* Where is the current machine in
 				   machine_types[...]? */
 
@@ -216,6 +226,7 @@ machine_select_machine( fuse_machine_info *machine, libspectrum_snap *snap )
   if( tape_recording && tape_record_stop() ) return 1;
   if( machine_current ) tape_stop();
   specplus3_bus_invalidate();
+  reset_complete = 0;
   machine_current = machine;
 
   settings_set_string( &settings_current.start_machine, machine->id );
@@ -532,6 +543,7 @@ machine_reset_from_snapshot( int hard_reset, libspectrum_snap *snap )
 
   if( tape_recording && tape_record_stop() ) return 1;
   specplus3_bus_invalidate();
+  reset_complete = 0;
   if( hard_reset ) machine_clear_snapshot_rom_banks();
 
   pokefinder_invalidate_host_search();
@@ -574,6 +586,9 @@ machine_reset_from_snapshot( int hard_reset, libspectrum_snap *snap )
   display_refresh_all();
 
   specplus3_bus_rebase();
+  reset_complete = 1;
+  fuse_engine_notify_machine_reset( machine_current->timings.processor_speed,
+                                    machine_current->timings.tstates_per_frame );
   return 0;
 }
 
@@ -644,6 +659,7 @@ machine_end( void )
   libspectrum_free( machine_types );
   machine_types = NULL;
   machine_count = 0;
+  reset_complete = 0;
   machine_current = NULL;
 }
 

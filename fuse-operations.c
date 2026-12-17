@@ -162,6 +162,72 @@ release_physical_input( void )
     kempmouse_update( 0, 0, button, 0 );
 }
 
+static void
+copy_machine( fuse_host_machine_info *info, const fuse_machine_info *machine )
+{
+  info->id = utils_safe_strdup( machine->id );
+  info->name = utils_safe_strdup( libspectrum_machine_name( machine->machine ) );
+  info->machine = machine->machine;
+  info->capabilities = machine->capabilities;
+  info->processor_speed = machine->timings.processor_speed;
+  info->tstates_per_frame = machine->timings.tstates_per_frame;
+}
+
+static void
+free_machine_strings( fuse_host_machine_info *info )
+{
+  libspectrum_free( info->id );
+  libspectrum_free( info->name );
+}
+
+fuse_host_operation_result
+fuse_host_copy_machine_info( fuse_host_machine_info **info )
+{
+  fuse_host_operation_result result = fuse_engine_check_operation();
+  if( !info ) return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
+  *info = NULL;
+  if( result != FUSE_HOST_OPERATION_OK ) return result;
+  if( !machine_reset_complete() ) return FUSE_HOST_OPERATION_NOT_READY;
+  *info = libspectrum_new( fuse_host_machine_info, 1 );
+  copy_machine( *info, machine_current );
+  return FUSE_HOST_OPERATION_OK;
+}
+
+void
+fuse_host_machine_info_free( fuse_host_machine_info *info )
+{
+  if( !info ) return;
+  free_machine_strings( info );
+  libspectrum_free( info );
+}
+
+fuse_host_operation_result
+fuse_host_copy_machine_list( fuse_host_machine_list **list )
+{
+  int i;
+  fuse_host_operation_result result = fuse_engine_check_operation();
+  if( !list ) return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
+  *list = NULL;
+  if( result != FUSE_HOST_OPERATION_OK ) return result;
+  if( !machine_reset_complete() ) return FUSE_HOST_OPERATION_NOT_READY;
+  *list = libspectrum_new( fuse_host_machine_list, 1 );
+  (*list)->count = machine_count;
+  (*list)->machines = libspectrum_new( fuse_host_machine_info, machine_count );
+  for( i = 0; i < machine_count; i++ )
+    copy_machine( &(*list)->machines[i], machine_types[i] );
+  return FUSE_HOST_OPERATION_OK;
+}
+
+void
+fuse_host_machine_list_free( fuse_host_machine_list *list )
+{
+  size_t i;
+  if( !list ) return;
+  for( i = 0; i < list->count; i++ ) free_machine_strings( &list->machines[i] );
+  libspectrum_free( list->machines );
+  libspectrum_free( list );
+}
+
 fuse_host_operation_result
 fuse_host_select_machine( const char *id )
 {

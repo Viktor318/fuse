@@ -115,6 +115,7 @@ int machine_load_rom( int page_num, const char *filename, const char *fallback,
   size_t expected_length, libspectrum_snap *snap );
 
 int machine_reset( int hard_reset );
+int machine_reset_complete( void );
 int machine_reset_from_snapshot( int hard_reset, libspectrum_snap *snap );
 int machine_select_from_snapshot( libspectrum_machine type, libspectrum_snap *snap );
 

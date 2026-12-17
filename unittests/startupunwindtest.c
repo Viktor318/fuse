@@ -142,7 +142,7 @@ test_host_ui_lifetime( const char *path, const char *point )
   assert( !fuse_host_config_set_sound( config, 0 ) );
   target_point = strcmp( point, "none" ) ? point : NULL;
   libspectrum_error_function = preserved_error;
-  result = fuse_host_prepare( config, &resources );
+  result = fuse_host_prepare( config, &resources, NULL );
   fuse_host_config_free( config );
   assert( result == ( target_point ? FUSE_INIT_FAILED : FUSE_INIT_READY ) );
   assert( injected == !!target_point );

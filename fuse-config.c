@@ -39,29 +39,7 @@ struct fuse_host_config {
   int interface1;
   joystick_type_t joystick_output[3];
   int mouse_swap_buttons;
-  fuse_host_diagnostic_fn diagnostic;
-  void *diagnostic_context;
 };
-
-int
-fuse_host_config_set_diagnostics( fuse_host_config *config,
-                                  fuse_host_diagnostic_fn notify,
-                                  void *context )
-{
-  if( !config ) return 1;
-  config->diagnostic = notify;
-  config->diagnostic_context = context;
-  return 0;
-}
-
-void
-fuse_engine_get_config_diagnostics( const fuse_host_config *config,
-                                    fuse_host_diagnostic_fn *notify,
-                                    void **context )
-{
-  *notify = config->diagnostic;
-  *context = config->diagnostic_context;
-}
 
 fuse_host_config *
 fuse_host_config_alloc( void )

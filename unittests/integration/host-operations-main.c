@@ -385,6 +385,68 @@ active_callback( libspectrum_dword ts, int type, void *data )
   assert( insert_tape_without_decision( "not-opened.tap" ) == FUSE_HOST_OPERATION_BUSY );
 }
 
+static int resets;
+static libspectrum_dword last_speed, last_frame;
+
+static void
+check_reset( void *context, libspectrum_dword speed, libspectrum_dword frame )
+{
+  fuse_host_machine_info *info;
+  fuse_host_machine_list *list;
+  assert( context == &resets && speed && frame );
+  assert( fuse_host_copy_machine_info( &info ) == FUSE_HOST_OPERATION_BUSY && !info );
+  assert( fuse_host_copy_machine_list( &list ) == FUSE_HOST_OPERATION_BUSY && !list );
+  assert( fuse_host_select_machine( "48" ) == FUSE_HOST_OPERATION_BUSY );
+  last_speed = speed;
+  last_frame = frame;
+  resets++;
+}
+
+static void
+check_machine( const char *id, libspectrum_machine type, int hz )
+{
+  fuse_host_machine_info *info;
+  assert( fuse_host_copy_machine_info( &info ) == OK );
+  assert( !strcmp( info->id, id ) && info->machine == type );
+  assert( !strcmp( info->name, libspectrum_machine_name( type ) ) );
+  assert( info->capabilities == libspectrum_machine_capabilities( type ) );
+  assert( info->processor_speed == last_speed && info->tstates_per_frame == last_frame );
+  double rate = (double)info->processor_speed / info->tstates_per_frame;
+  assert( rate > hz - 1 && rate < hz + 1 );
+  fuse_host_machine_info_free( info );
+}
+
+static void
+check_machine_transitions( void )
+{
+  static const unsigned char dock[9 + 0x2000] = { 255, 2 };
+  fuse_open_request request;
+  int before = resets;
+  check_machine( "128", LIBSPECTRUM_MACHINE_128, 50 );
+  assert( fuse_host_save_snapshot_file( "clock.szx" ) == OK );
+  assert( fuse_host_select_machine( "unknown" ) == FUSE_HOST_OPERATION_INVALID_ARGUMENT );
+  assert( resets == before );
+  assert( fuse_host_select_machine( "48_ntsc" ) == OK && resets == before + 1 );
+  check_machine( "48_ntsc", LIBSPECTRUM_MACHINE_48_NTSC, 60 );
+  assert( fuse_host_select_machine( "48_ntsc" ) == OK && resets == before + 2 );
+  assert( fuse_host_reset( FUSE_HOST_RESET_SOFT ) == OK && resets == before + 3 );
+  assert( fuse_host_reset( FUSE_HOST_RESET_HARD ) == OK && resets == before + 4 );
+  assert( fuse_host_open_file( "clock.szx", &request ) == OK && resets == before + 5 );
+  check_machine( "128", LIBSPECTRUM_MACHINE_128, 50 );
+  assert( !remove( "clock.szx" ) );
+  assert( fuse_host_select_machine( "48" ) == OK );
+  check_machine( "48", LIBSPECTRUM_MACHINE_48, 50 );
+  assert( !utils_write_file( "clock.dck", dock, sizeof( dock ) ) );
+  before = resets;
+  assert( fuse_host_open_file( "clock.dck", &request ) == OK && resets > before );
+  check_machine( "2068", LIBSPECTRUM_MACHINE_TC2068, 50 );
+  assert( !remove( "clock.dck" ) );
+  assert( fuse_host_select_machine( "128" ) == OK );
+  check_machine( "128", LIBSPECTRUM_MACHINE_128, 50 );
+  assert( fuse_host_select_machine( "2068" ) == OK );
+  check_machine( "2068", LIBSPECTRUM_MACHINE_TC2068, 50 );
+}
+
 static void
 check_runtime_settings( void )
 {
@@ -426,7 +488,8 @@ check_runtime_settings( void )
   assert( fuse_host_apply_settings( candidate, 0 ) == FUSE_HOST_OPERATION_INVALID_ARGUMENT );
   settings_set_string( &candidate->start_machine, "128" );
   settings_set_string( &candidate->rom_128_0, "settings-test-128.rom" );
-  assert( fuse_host_apply_settings( candidate, 0 ) == OK );
+  int before = resets;
+  assert( fuse_host_apply_settings( candidate, 0 ) == OK && resets == before + 1 );
   assert( machine_current->machine == LIBSPECTRUM_MACHINE_128 );
   fuse_host_free_settings( candidate );
 }
@@ -507,7 +570,14 @@ host_operations_test( int argc, char **argv )
   assert( !fuse_host_config_set_joystick( config, FUSE_HOST_JOYSTICK_2, JOYSTICK_TYPE_FULLER ) );
   assert( fuse_host_config_set_mouse_swap_buttons( config, 2 ) );
   assert( !fuse_host_config_set_mouse_swap_buttons( config, 1 ) );
-  assert( fuse_host_prepare( config, &resources ) == FUSE_INIT_READY );
+  fuse_host_machine_info *initial = NULL;
+  fuse_host_machine_list *models = NULL;
+  fuse_host_callbacks callbacks = {
+    .machine_reset = check_reset, .machine_reset_context = &resets
+  };
+  assert( fuse_host_copy_machine_info( &initial ) == FUSE_HOST_OPERATION_NOT_READY );
+  assert( fuse_host_prepare( config, &resources, &callbacks ) == FUSE_INIT_READY );
+  assert( resets == 1 );
   fuse_host_config_free( config );
   assert( settings_current.joystick_1_output == JOYSTICK_TYPE_KEMPSTON );
   assert( settings_current.joystick_2_output == JOYSTICK_TYPE_FULLER );
@@ -521,7 +591,21 @@ host_operations_test( int argc, char **argv )
   } else if( !strcmp( argv[1], "filesystem" ) ) {
     filesystem_tests();
   } else if( !strcmp( argv[1], "runtime-settings" ) ) {
+    check_machine( "48", LIBSPECTRUM_MACHINE_48, 50 );
+    assert( fuse_host_copy_machine_info( &initial ) == OK );
+    assert( fuse_host_copy_machine_list( &models ) == OK );
+    assert( models->count == (size_t)machine_count );
+    for( size_t i = 0; i < models->count; i++ ) {
+      fuse_host_machine_info *m = &models->machines[i];
+      assert( !strcmp( m->id, machine_types[i]->id ) && m->id != machine_types[i]->id );
+      assert( m->machine == machine_types[i]->machine );
+      assert( !strcmp( m->name, libspectrum_machine_name( m->machine ) ) );
+      assert( m->capabilities == libspectrum_machine_capabilities( m->machine ) );
+      assert( m->processor_speed == libspectrum_timings_processor_speed( m->machine ) );
+      assert( m->tstates_per_frame == libspectrum_timings_tstates_per_frame( m->machine ) );
+    }
     check_runtime_settings();
+    check_machine_transitions();
   } else if( !strcmp( argv[1], "filesystem-oracle" ) ) {
     int acquired = provider.acquired;
     filesystem_write_oracle();
@@ -589,6 +673,7 @@ host_operations_test( int argc, char **argv )
     check_rzx_movie();
   } else if( !strcmp( argv[1], "record-rzx-rollback" ) ) {
     check_rzx_rollback();
+    assert( resets > 1 );
   } else if( !strcmp( argv[1], "record-rzx-restore" ) ) {
     check_rzx_recording_restore();
   } else if( !strcmp( argv[1], "record-rzx" ) ) {
@@ -599,12 +684,20 @@ host_operations_test( int argc, char **argv )
                                                                  "open-rzx-external" ) )
   {
     check_rzx_open( !strcmp( argv[1], "open-rzx-embedded" ) );
+    assert( resets > 1 );
   } else if( !strcmp( argv[1], "snapshot-joystick-fixture" ) ) {
     write_snapshot_joystick_fixture();
   } else if( !strcmp( argv[1], "open-snapshot-joystick" ) ) {
     check_snapshot_joystick_decisions();
   } else if( !strncmp( argv[1], "open-", 5 ) ) {
     check_file_open( argv[1] );
+    if( !strcmp( argv[1], "open-reset-failure" ) ) {
+      assert( resets == 1 );
+      assert( fuse_host_copy_machine_info( &initial ) == FUSE_HOST_OPERATION_NOT_READY );
+    } else if( !strcmp( argv[1], "open-fallback" ) ) {
+      assert( resets == 4 );
+      check_machine( "48", LIBSPECTRUM_MACHINE_48, 50 );
+    } else if( !strcmp( argv[1], "open-snapshot" ) ) assert( resets == 2 );
   } else if( !strcmp( argv[1], "tape-contract" ) ) {
     check_tape_workflow();
   } else if( !strcmp( argv[1], "autoload-success" ) ||
@@ -621,6 +714,8 @@ host_operations_test( int argc, char **argv )
       assert( fuse_host_reset( FUSE_HOST_RESET_HARD ) == FUSE_HOST_OPERATION_FAILED );
     else assert( fuse_host_select_machine( "128" ) == FUSE_HOST_OPERATION_FAILED );
     assert( provider.rejected == 1 );
+    assert( fuse_host_copy_machine_info( &initial ) == FUSE_HOST_OPERATION_NOT_READY );
+    assert( fuse_host_copy_machine_list( &models ) == FUSE_HOST_OPERATION_NOT_READY );
     assert( fuse_run_frame() == FUSE_RUN_NOT_READY );
     assert( fuse_run_tstates( 1 ) == FUSE_RUN_NOT_READY );
     assert( fuse_host_nmi() == FUSE_HOST_OPERATION_NOT_READY );
@@ -652,6 +747,7 @@ host_operations_test( int argc, char **argv )
     assert( z80.pc.w == 0x8000 && z80.sp.w == 0x9000 && tstates == 0 );
     event_do_events(); assert( z80.pc.w == 0x66 && z80.sp.w == 0x8ffe );
     fuse_exiting = 1;
+    assert( fuse_host_copy_machine_info( &initial ) == FUSE_HOST_OPERATION_EXITING );
     check_disk_info_blocked( FUSE_HOST_OPERATION_EXITING );
     check_tape_deck_blocked( FUSE_HOST_OPERATION_EXITING );
     assert( fuse_host_keyboard_event( INPUT_KEY_a, 1 ) == FUSE_HOST_OPERATION_EXITING );
@@ -665,6 +761,13 @@ host_operations_test( int argc, char **argv )
   }
   assert( provider.acquired == provider.released );
   fuse_shutdown(); fuse_shutdown();
+  if( initial ) {
+    assert( !strcmp( initial->id, "48" ) && *initial->name );
+    assert( !strcmp( models->machines[1].id, initial->id ) );
+    assert( !strcmp( models->machines[1].name, initial->name ) );
+  }
+  fuse_host_machine_list_free( models );
+  fuse_host_machine_info_free( initial );
   if( !strcmp( argv[1], "filesystem" ) ) filesystem_finish();
   if( memory_tape ) tape_memory_finish();
   assert( fuse_host_reset( FUSE_HOST_RESET_SOFT ) == FUSE_HOST_OPERATION_NOT_READY );

@@ -51,8 +51,8 @@ from the same build. To use `fuse-host-debugger.h`, include the matching
 code, include the headers for the operations you use. Use `fuse-legacy.h`
 for the standalone application adapter. Do not include `fuse-engine.h` in
 host code.
-`fuse-host.c` stores the session's ROM provider and diagnostic callback and
-forwards ROM requests and diagnostic notifications.
+`fuse-host.c` stores the session's ROM provider and optional callback table and
+forwards ROM requests, diagnostics and machine reset notifications.
 `fuse-config.c` owns the opaque configuration, engine defaults and application.
 `fuse-operations.c` coordinates File Open and Quit and implements the remaining
 machine, input and related operations. Tape deck/save/recording entries live in
@@ -73,7 +73,7 @@ selected frontend. Callbacks must not recursively enter the host API.
 
 Choose one preparation entry:
 
-- `fuse_host_prepare(config, resources)` uses explicit configuration and a ROM
+- `fuse_host_prepare(config, resources, callbacks)` uses explicit configuration and a ROM
   provider. It does not parse CLI options or read/write preferences.
 - `fuse_legacy_prepare(argc, argv)` uses application configuration, CLI parsing
   and startup files. Its mutable argument vector and strings remain borrowed
@@ -144,7 +144,7 @@ before preparation and through shutdown. The engine still initializes its
 renderer and notifies the linked display of machine geometry. The legacy runner
 owns application UI startup and shutdown.
 
-`fuse_host_config_set_diagnostics()` optionally supplies an owner-thread
+The optional `fuse_host_callbacks.diagnostic` supplies an owner-thread
 callback for errors, warnings and notices from Fuse's shared diagnostic path,
 including libspectrum reporting while Fuse owns its error handler. The callback
 runs during preparation, operations, execution and teardown as applicable.
@@ -179,10 +179,8 @@ through the host API. Standalone Fuse retains its existing startup behavior.
 The codec-enabled null host exercises rejection and same-process retry with
 `--startup-settings FILE`.
 
-To receive the same diagnostics as `fuse_host_config_set_diagnostics()` with
-`fuse_host_prepare()`, supply the callback alongside the ROM provider. Neither
-service is a setting. For example, with a fully initialized record, an existing
-ROM acquisition function and a host callback:
+Both preparation paths take the same optional `fuse_host_callbacks` table
+alongside the ROM provider. Neither service is a setting. For example:
 
 ```c
 #include "fuse-host-settings.h"
@@ -192,8 +190,10 @@ fuse_init_result
 start_session( const settings_info *settings, void *rom_store, void *inbox )
 {
   fuse_host_resources resources = { rom_store, acquire_rom };
-  return fuse_host_prepare_settings_with_diagnostics(
-    settings, &resources, copy_diagnostic, inbox );
+  fuse_host_callbacks callbacks = {
+    .diagnostic = copy_diagnostic, .diagnostic_context = inbox
+  };
+  return fuse_host_prepare_settings( settings, &resources, &callbacks );
 }
 ```
 
@@ -207,8 +207,8 @@ not change a live registration. The owner-thread callback must copy any message
 it retains and return without blocking, pumping events or calling Fuse. Check
 operation results and handle resumable decisions separately.
 
-`fuse_host_prepare_settings()` remains equivalent to passing `NULL, NULL` for
-the callback and context. The null host's `--startup-diagnostics FILE` example
+Pass `NULL` for no notifications, or zero-initialize unused members.
+The null host's `--startup-diagnostics FILE` example
 retains a copied Open error across shutdown. It leaves an RZX recording active
 with a missing destination directory and verifies that the callback also
 receives the write error when `fuse_shutdown()` finalizes the recording.
@@ -308,6 +308,60 @@ For CLI automation, result writing and exit-status mapping belong to the legacy
 runner. After a host turn reports EXITING, `fuse_legacy_execute(&status)` can
 finalize them without another CPU batch. Without an exit request, that call
 resumes continuous execution. Direct shutdown does not write an automation result.
+
+## Machine observation and scheduling
+
+After `FUSE_INIT_READY`, call `fuse_host_copy_machine_info(&info)` or
+`fuse_host_copy_machine_list(&list)` on the owner thread between turns, also
+while paused. Each `fuse_host_machine_info` contains the selection `id`, display
+`name`, libspectrum `machine` and `capabilities`, `processor_speed` in Hz and
+`tstates_per_frame`. Use the ID with `fuse_host_select_machine()`, not the
+ordinal or display name. `list->machines[0..count-1]` follows registration
+order; it describes supported models, not whether the provider has their ROMs.
+
+Both operations return independent copies including strings. They survive
+selection and shutdown. Free with `fuse_host_machine_info_free(info)` or
+`fuse_host_machine_list_free(list)` respectively, never individual list entries.
+On error a supplied output is NULL. Normal lifecycle admission applies, including
+`BUSY` inside callbacks, `EXITING` during exit and `NOT_READY` before startup,
+after terminal failure or shutdown, or after an incomplete destructive reset.
+
+A timer-driven host can register for resets instead of polling. For example:
+
+```c
+struct pacing { double hz; int pending; };
+
+static void
+on_reset( void *context, libspectrum_dword speed, libspectrum_dword frame )
+{
+  struct pacing *p = context;
+  p->hz = (double)speed / frame;
+  p->pending = 1;
+}
+
+/* In the owner loop, with pacing alive through shutdown: */
+struct pacing pacing = { 0 };
+fuse_host_callbacks callbacks = {
+  .machine_reset = on_reset, .machine_reset_context = &pacing
+};
+/* Pass &callbacks as the third argument to either prepare function. */
+/* After returning to the host, before the next permitted execution turn: */
+if( pacing.pending ) {
+  if( timer_driven ) set_timer_interval_seconds( 0.5 / pacing.hz );
+  pacing.pending = 0;
+}
+```
+
+The half-frame interval is an example host policy, not a CPU speed change.
+Audio-driven hosts need not adjust a timer. Fuse calls `machine_reset` on the
+owner thread at the end of each successful reset, including startup, explicit
+or settings-driven selection, implicit media selection, fallback, snapshot and
+RZX restoration (including rollback). Same-model reselection replaces the frame
+queue; ordinary resets also notify even if nominal timing is unchanged.
+One call can cause multiple resets: keep the last values. Do not block, pump
+events or call Fuse from the callback. A reset does not guarantee success of
+the enclosing operation. Handle results and decisions first; refresh copied
+metadata outside the callback only if needed. Never resume after terminal failure.
 
 ## Machine and input operations
 

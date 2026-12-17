@@ -26,18 +26,16 @@
 static struct host_preparation_state {
   int active;
   fuse_host_resources resources;
-  fuse_host_diagnostic_fn notify;
-  void *diagnostic_context;
+  fuse_host_callbacks callbacks;
 } host_preparation;
 
 void
 fuse_host_begin_resources( const fuse_host_resources *resources,
-                           fuse_host_diagnostic_fn notify, void *context )
+                           const fuse_host_callbacks *callbacks )
 {
   host_preparation.active = 1;
   host_preparation.resources = *resources;
-  host_preparation.notify = notify;
-  host_preparation.diagnostic_context = notify ? context : NULL;
+  if( callbacks ) host_preparation.callbacks = *callbacks;
 }
 
 void
@@ -50,8 +48,18 @@ void
 fuse_engine_notify_diagnostic( fuse_diagnostic_level level,
                                const char *message )
 {
-  if( host_preparation.notify )
-    host_preparation.notify( host_preparation.diagnostic_context, level, message );
+  const fuse_host_callbacks *cb = &host_preparation.callbacks;
+  if( cb->diagnostic ) cb->diagnostic( cb->diagnostic_context, level, message );
+}
+
+void
+fuse_engine_notify_machine_reset( libspectrum_dword processor_speed,
+                                  libspectrum_dword tstates_per_frame )
+{
+  const fuse_host_callbacks *cb = &host_preparation.callbacks;
+  if( cb->machine_reset )
+    cb->machine_reset( cb->machine_reset_context, processor_speed,
+                       tstates_per_frame );
 }
 
 int

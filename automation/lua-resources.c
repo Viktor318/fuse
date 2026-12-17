@@ -183,8 +183,7 @@ configure_host( fuse_host_config *config, lua_host *h, startup_options options )
                                                                        options.
                                                                        interface1 ) )
          ||
-         fuse_host_config_set_sound( config, h->audio ) ||
-         fuse_host_config_set_diagnostics( config, diagnostic, h );
+         fuse_host_config_set_sound( config, h->audio );
 }
 
 static void
@@ -222,7 +221,10 @@ lua_host_start( lua_State *L )
   }
   h->attempted = 1;
   host_services_begin( h->screen, h->audio, &capture_policy );
-  result = fuse_host_prepare( config, &resources );
+  fuse_host_callbacks callbacks = {
+    .diagnostic = diagnostic, .diagnostic_context = h
+  };
+  result = fuse_host_prepare( config, &resources, &callbacks );
   fuse_host_config_free( config );
   if( result != FUSE_INIT_READY ) {
     h->failure = "engine-error";

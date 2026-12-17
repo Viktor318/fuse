@@ -253,7 +253,7 @@ settings_request_startup_actions( const settings_info *s )
 static fuse_init_result
 prepare_host( const fuse_host_config *config, const settings_info *settings,
               const fuse_host_resources *resources,
-              fuse_host_diagnostic_fn notify, void *context )
+              const fuse_host_callbacks *callbacks )
 {
   if( legacy_ownership.phase == LEGACY_CLOSED ) return FUSE_INIT_CLOSED;
   if( legacy_ownership.phase != LEGACY_FRESH ) return FUSE_INIT_BUSY;
@@ -266,8 +266,7 @@ prepare_host( const fuse_host_config *config, const settings_info *settings,
   legacy_ownership.phase = LEGACY_STARTING;
   legacy_ownership.previous_error_function = libspectrum_error_function;
   legacy_ownership.callback_owned = 1;
-  if( config ) fuse_engine_get_config_diagnostics( config, &notify, &context );
-  fuse_host_begin_resources( resources, notify, context );
+  fuse_host_begin_resources( resources, callbacks );
 
   if( fuse_init( 0, NULL, config, settings, NULL ) || legacy_ownership.resource_failed ) {
     fuse_end();
@@ -279,25 +278,18 @@ prepare_host( const fuse_host_config *config, const settings_info *settings,
 
 fuse_init_result
 fuse_host_prepare( const fuse_host_config *config,
-                   const fuse_host_resources *resources )
+                   const fuse_host_resources *resources,
+                   const fuse_host_callbacks *callbacks )
 {
-  return prepare_host( config, NULL, resources, NULL, NULL );
+  return prepare_host( config, NULL, resources, callbacks );
 }
 
 fuse_init_result
 fuse_host_prepare_settings( const settings_info *settings,
-                            const fuse_host_resources *resources )
+                            const fuse_host_resources *resources,
+                            const fuse_host_callbacks *callbacks )
 {
-  return fuse_host_prepare_settings_with_diagnostics( settings, resources,
-                                                      NULL, NULL );
-}
-
-fuse_init_result
-fuse_host_prepare_settings_with_diagnostics(
-  const settings_info *settings, const fuse_host_resources *resources,
-  fuse_host_diagnostic_fn notify, void *context )
-{
-  return prepare_host( NULL, settings, resources, notify, context );
+  return prepare_host( NULL, settings, resources, callbacks );
 }
 
 void

@@ -99,15 +99,14 @@ int fuse_engine_pumps_frame_ui( void );
 
 /* Apply the opaque engine configuration at initialization. */
 void fuse_engine_apply_config( const fuse_host_config *config );
-void fuse_engine_get_config_diagnostics( const fuse_host_config *config,
-                                         fuse_host_diagnostic_fn *notify,
-                                         void **context );
+void fuse_engine_notify_machine_reset( libspectrum_dword processor_speed,
+                                       libspectrum_dword tstates_per_frame );
 void fuse_engine_notify_diagnostic( fuse_diagnostic_level level,
                                     const char *message );
 
 /* Borrowed host resource callback storage, active through teardown. */
 void fuse_host_begin_resources( const fuse_host_resources *resources,
-                                fuse_host_diagnostic_fn notify, void *context );
+                                const fuse_host_callbacks *callbacks );
 void fuse_host_end_resources( void );
 int fuse_host_resources_active( void );
 int fuse_host_acquire_rom( const char *name, fuse_host_rom *rom );

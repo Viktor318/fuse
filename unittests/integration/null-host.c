@@ -1032,6 +1032,9 @@ main( int argc, char **argv )
   int tape_replacement = argc == 5 && !strcmp( argv[2], "--replace-tape" );
   int diagnostics = argc >= 3 && !strcmp( argv[2], "--diagnostics" );
   diagnostic_capture capture = { 0 };
+  fuse_host_callbacks callbacks = {
+    .diagnostic = capture_diagnostic, .diagnostic_context = &capture
+  };
   int open_pok = argc >= 3 && !strcmp( argv[2], "--open-pok" );
   int poke_finder = argc >= 3 && !strcmp( argv[2], "--poke-finder" );
   int binary = argc >= 3 && !strcmp( argv[2], "--binary-roundtrip" );
@@ -1103,17 +1106,15 @@ main( int argc, char **argv )
       settings_free( &loaded );
       goto cleanup;
     }
-    init = fuse_host_prepare_settings( &loaded, &resources );
+    init = fuse_host_prepare_settings( &loaded, &resources, NULL );
     if( init != FUSE_INIT_INVALID_ARGUMENT || provider.requests ) {
       prepared = init == FUSE_INIT_READY;
       settings_free( &loaded );
       goto cleanup;
     }
     settings_set_string( &loaded.divmmc_file, NULL );
-    init = startup_diagnostics ?
-      fuse_host_prepare_settings_with_diagnostics( &loaded, &resources,
-                                                   capture_diagnostic, &capture ) :
-      fuse_host_prepare_settings( &loaded, &resources );
+    init = fuse_host_prepare_settings( &loaded, &resources,
+                                       startup_diagnostics ? &callbacks : NULL );
     settings_free( &loaded );
     if( init != FUSE_INIT_READY ) goto cleanup;
     prepared = 1;
@@ -1157,9 +1158,6 @@ main( int argc, char **argv )
                                     plus3 ? "plus3" : record_psg ? "128" :
                                     "48" ) ||
       fuse_host_config_set_sound( config, 0 ) ||
-      ( diagnostics && fuse_host_config_set_diagnostics( config,
-                                                         capture_diagnostic,
-                                                         &capture ) ) ||
       ( ( tape_record || parked_eject || tape_replacement || open_over_tape ) &&
         fuse_host_config_set_tape_traps( config, 0 ) ) ||
       ( filesystem && fuse_host_config_set_auto_load( config, 0 ) ) ||
@@ -1171,7 +1169,7 @@ main( int argc, char **argv )
     fuse_host_config_free( config );
     goto cleanup;
   }
-  init = fuse_host_prepare( config, &resources );
+  init = fuse_host_prepare( config, &resources, diagnostics ? &callbacks : NULL );
   fuse_host_config_free( config ); /* Preparation owns its copied configuration. */
   if( init != FUSE_INIT_READY ) {
     fprintf( stderr, "host: preparation failed (init result %d)\n", (int)init );

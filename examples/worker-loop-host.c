@@ -86,7 +86,7 @@ run_worker( gpointer unused )
   CHECK( config );
   CHECK( !fuse_host_config_set_machine( config, "48" ) );
   CHECK( !fuse_host_config_set_sound( config, 0 ) );
-  CHECK( fuse_host_prepare( config, &resources ) == FUSE_INIT_READY );
+  CHECK( fuse_host_prepare( config, &resources, NULL ) == FUSE_INIT_READY );
   fuse_host_config_free( config );
   CHECK( fuse_run_frame() == FUSE_RUN_COMPLETED );
   g_idle_add( ui_notice, GINT_TO_POINTER( NOTICE_FRAME ) );

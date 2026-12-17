@@ -21,6 +21,15 @@
 extern int null_ui_error_specific_calls;
 static int startup_notices, open_errors, run_notices, teardown_notices, notifications;
 
+static int resets;
+
+static void
+receive_reset( void *context, libspectrum_dword speed, libspectrum_dword frame )
+{
+  assert( context == &resets && speed == 3500000 && frame == 69888 );
+  resets++;
+}
+
 static void
 receive_diagnostic( void *context, fuse_diagnostic_level level,
                     const char *message )
@@ -88,7 +97,7 @@ acquire_rom( void *context, const char *name, fuse_host_rom *rom )
                                               NULL, NULL, teardown_diagnostic );
     assert( !startup_manager_run() );
   }
-  assert( fuse_host_prepare( NULL, NULL ) == FUSE_INIT_BUSY );
+  assert( fuse_host_prepare( NULL, NULL, NULL ) == FUSE_INIT_BUSY );
   fuse_shutdown(); /* Must not tear down STARTING. */
   rom->context = &provider;
   rom->release = release_rom;
@@ -140,7 +149,7 @@ host_prepare_test( int argc, char **argv )
   success = interface_index >= 0 || !strcmp( provider.mode, "success" ) ||
             !strcmp( provider.mode, "host-state" ) ||
             !strcmp( provider.mode, "custom" );
-  assert( fuse_host_prepare( NULL, &resources ) == FUSE_INIT_INVALID_ARGUMENT );
+  assert( fuse_host_prepare( NULL, &resources, NULL ) == FUSE_INIT_INVALID_ARGUMENT );
   config = fuse_host_config_alloc();
   assert( fuse_host_config_set_machine( NULL, machine ) );
   assert( fuse_host_config_set_machine( config, "" ) );
@@ -148,7 +157,10 @@ host_prepare_test( int argc, char **argv )
   assert( !fuse_host_config_set_machine( config, machine ) );
   machine[0] = 'x'; /* Configuration must not borrow the caller's string. */
   assert( !fuse_host_config_set_sound( config, 0 ) );
-  assert( !fuse_host_config_set_diagnostics( config, receive_diagnostic, &startup_notices ) );
+  fuse_host_callbacks callbacks = {
+    .diagnostic = receive_diagnostic, .diagnostic_context = &startup_notices,
+    .machine_reset = receive_reset, .machine_reset_context = &resets
+  };
   assert( fuse_host_config_set_joystick( NULL, FUSE_HOST_JOYSTICK_1, JOYSTICK_TYPE_NONE ) );
   if( interface_index >= 0 ) {
     for( slot = FUSE_HOST_JOYSTICK_1; slot <= FUSE_HOST_JOYSTICK_KEYBOARD; slot++ ) {
@@ -162,37 +174,35 @@ host_prepare_test( int argc, char **argv )
     assert( fuse_host_config_set_joystick( config, (fuse_host_joystick)-1, JOYSTICK_TYPE_KEMPSTON ) );
     assert( fuse_host_config_set_joystick( config, (fuse_host_joystick)3, JOYSTICK_TYPE_KEMPSTON ) );
   }
-  assert( fuse_host_prepare( config, NULL ) == FUSE_INIT_INVALID_ARGUMENT );
+  assert( fuse_host_prepare( config, NULL, &callbacks ) == FUSE_INIT_INVALID_ARGUMENT );
   {
     fuse_host_resources invalid = { &provider, NULL };
-    assert( fuse_host_prepare( config, &invalid ) == FUSE_INIT_INVALID_ARGUMENT );
+    assert( fuse_host_prepare( config, &invalid, &callbacks ) == FUSE_INIT_INVALID_ARGUMENT );
   }
   if( bulk ) {
     settings_info settings = { 0 };
     settings_defaults( &settings );
     settings_set_string( &settings.start_machine, "48" );
     settings.sound = 0;
-    assert( fuse_host_prepare_settings_with_diagnostics(
-      NULL, &resources, receive_diagnostic, &startup_notices ) ==
-      FUSE_INIT_INVALID_ARGUMENT );
-    assert( fuse_host_prepare_settings_with_diagnostics(
-      &settings, NULL, receive_diagnostic, &startup_notices ) ==
-      FUSE_INIT_INVALID_ARGUMENT );
+    assert( fuse_host_prepare_settings( NULL, &resources, &callbacks ) ==
+            FUSE_INIT_INVALID_ARGUMENT );
+    assert( fuse_host_prepare_settings( &settings, NULL, &callbacks ) ==
+            FUSE_INIT_INVALID_ARGUMENT );
     fuse_engine_notify_diagnostic( FUSE_DIAGNOSTIC_INFO, "before acceptance" );
     assert( !notifications && !provider.acquired );
-    result = fuse_host_prepare_settings_with_diagnostics(
-      &settings, &resources, receive_diagnostic, &startup_notices );
+    result = fuse_host_prepare_settings( &settings, &resources, &callbacks );
     settings_free( &settings );
-    assert( fuse_host_prepare_settings( NULL, NULL ) ==
+    assert( fuse_host_prepare_settings( NULL, NULL, NULL ) ==
             ( success ? FUSE_INIT_BUSY : FUSE_INIT_CLOSED ) );
   } else {
-    result = fuse_host_prepare( config, &resources );
+    result = fuse_host_prepare( config, &resources, &callbacks );
   }
+  callbacks = (fuse_host_callbacks){ 0 }; /* Registration copied the table. */
   fuse_host_config_free( config );
   fuse_host_config_free( NULL );
   assert( provider.acquired == 1 && provider.released == 1 );
   if( success ) {
-    assert( result == FUSE_INIT_READY );
+    assert( result == FUSE_INIT_READY && resets == 1 );
     assert( !strcmp( settings_current.start_machine, "48" ) );
     assert( !settings_current.sound );
     if( interface_index >= 0 ) {
@@ -207,7 +217,7 @@ host_prepare_test( int argc, char **argv )
       libspectrum_snap *snap = libspectrum_snap_alloc();
       assert( !snapshot_copy_to( snap ) );
       assert( libspectrum_snap_custom_rom( snap ) );
-      assert( !snapshot_copy_from( snap ) );
+      assert( !snapshot_copy_from( snap ) && resets == 2 );
       assert( !libspectrum_snap_free( snap ) );
       /* Embedded snapshot ROMs precede the provider; no second acquisition. */
       assert( provider.acquired == 1 && provider.released == 1 );
@@ -243,6 +253,6 @@ host_prepare_test( int argc, char **argv )
     ui_error( UI_ERROR_INFO, "after host teardown" );
     assert( null_ui_error_specific_calls == 1 && notifications == before );
   }
-  assert( fuse_host_prepare( NULL, NULL ) == FUSE_INIT_CLOSED );
+  assert( fuse_host_prepare( NULL, NULL, NULL ) == FUSE_INIT_CLOSED );
   return 0;
 }

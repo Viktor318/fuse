@@ -1,16 +1,33 @@
-What you need to implement for Fuse's timing routines
-=====================================================
+Fuse's timer routines
+=====================
 
-If you're using SDL as the user interface, Fuse will use SDL's timing routines
-and no further implementation is required.
+Fuse needs two timing operations, declared in timer/timer.h:
 
-If you're not using SDL, two routines are required:
-
-* double compat_timer_get_time( void )
+* double timer_get_time( void )
 
 Return the number of seconds since an arbitrary epoch, or a value < 0 if
 the time could not be determined.
 
-* void compat_timer_sleep( int ms )
+* void timer_sleep( int ms )
 
 Cause Fuse to go to sleep for the given number of milliseconds.
+
+The implementation is selected at configure time and linked through
+TIMER_LIBADD:
+
+* timer/native.c is used for non-SDL user interfaces. It forwards to
+  compat_timer_get_time() and compat_timer_sleep(), implemented per
+  platform in compat/<platform>/timer.c (Unix, Win32 and Wii).
+
+* timer/sdl.c is used when Fuse is configured with the SDL2 UI. It uses
+  SDL_GetTicks() and SDL_Delay().
+
+* timer/null.c is used when development automation is enabled
+  (--enable-automation), which takes precedence over the UI choice. While
+  automation host services are active it maintains a virtual clock that
+  only advances when the emulator sleeps; otherwise it falls back to the
+  native compatibility routines.
+
+When adding a new platform without SDL timing support, provide
+compat_timer_get_time() and compat_timer_sleep() in its compat/<platform>
+directory.

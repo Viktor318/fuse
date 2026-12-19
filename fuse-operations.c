@@ -412,6 +412,19 @@ host_binary_file( const char *filename, size_t start, size_t length, int load )
 }
 
 fuse_host_operation_result
+fuse_host_invalidate_display( void )
+{
+  fuse_host_operation_result result = fuse_engine_check_operation();
+  if( result != FUSE_HOST_OPERATION_OK ) return result;
+  if( fuse_engine_pending_decision() != FUSE_DECISION_NONE )
+    return FUSE_HOST_OPERATION_BUSY;
+  fuse_engine_begin_operation();
+  display_refresh_all();
+  fuse_engine_end_operation();
+  return FUSE_HOST_OPERATION_OK;
+}
+
+fuse_host_operation_result
 fuse_host_load_binary( const char *filename, size_t start, size_t length )
 {
   return host_binary_file( filename, start, length, 1 );

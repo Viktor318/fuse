@@ -4,6 +4,14 @@ Use this guide to build an application that controls Fuse through its C source i
 
 If you only need the standalone emulator, use the normal `configure` and `make` procedure. The standalone application controls its command line, settings file, dialogs, and event loop. See the [embedding reference](embedding-reference.md) for the standalone application adapter.
 
+## Host API release notes (unreleased)
+
+- Query `fuse_host_copy_rzx_state()` rather than mirroring recording flags. Use `fuse_host_copy_rzx_rollback_list(&list)` and `fuse_host_select_rzx_rollback_point(list->generation, ordinal, &request)` for delayed picker replies. Free the list with `fuse_rzx_rollback_list_free()`. Refresh on `STALE`.
+- Use `fuse_host_copy_tape_catalog()` for typed blocks and ordered UTF-8 archive fields alongside the existing formatted tape rows. Discard stale browser actions in the host: `fuse_host_select_tape_block()` always targets the current tape. Free the copy with `fuse_tape_catalog_free()`.
+- Pass a physical Poke Finder match directly to `fuse_host_add_poke_watchpoint()`. Use `fuse_host_invalidate_display()` after visible memory edits. No private RAM mapping or display globals are required.
+
+The rollback list replaces the previous raw frame array and unchecked ordinal selection. Migrate `fuse_host_copy_rzx_rollback_points()` and `fuse_host_rollback_rzx_to()` together. Use the generation from the displayed list, not a fresh query when the user replies. For the latest snapshot, `fuse_host_rollback_rzx()` still needs no list. See the [embedding reference](embedding-reference.md) for lifetimes, error handling and decision rules.
+
 ## Build the engine and host
 
 1. Configure Fuse with output services that the host can use. Use the matching libspectrum build. If you supply a filesystem backend, select it before the first filesystem operation. Fuse and libspectrum use the same backend. See [filesystem requirements](libspectrum-filesystem.md).
@@ -26,6 +34,8 @@ To change settings during a session, copy the current record, edit it, and submi
 ## Run the engine
 
 - Call `fuse_run_frame()` or `fuse_run_tstates()` between host events. A T-state budget measures emulated time. An instruction or due event can cause the turn to exceed the budget. A turn does not process legacy UI events. It can wait for pacing, audio, or synchronous I/O.
+- For Microdrives, copy slot information with `fuse_host_copy_microdrive_info()` and dispose of it with `fuse_microdrive_info_free()`. Save As replaces an existing backing name, but keep the first save path of an unnamed cartridge in the host.
+- Reserve `fuse_host_release_all()` for loss of all physical inputs. Keep a host ledger of held keys for keyboard-only releases. Overlapping keyboard and joystick mappings require aggregation at the resolved destination; Fuse does not yet track per-source ownership.
 - Translate native input in the host. The Spectrum-key operation sends matrix input, not native shortcuts. Use `fuse_host_set_paused(1)` to pause and `fuse_host_set_paused(0)` to resume. Withholding turns does not have the same effect: Pause can stop audio and finalize competition RZX recording.
 - Supply the user-selected tape path to `fuse_host_insert_tape_file()` to insert a tape without autoload. If replacement of a modified tape returns a decision ID, reply with `fuse_host_answer_tape_eject()`.
 - If Quit returns a decision, answer it before shutdown. Fuse can return more than one decision in sequence. A parked turn does not answer a decision. A failed save or replacement can leave some changes in effect.

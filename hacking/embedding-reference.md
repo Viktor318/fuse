@@ -397,6 +397,16 @@ NMI event; it is not delivered inline.
   aggregate overlapping physical sources and avoid competing native writers;
   these are set/clear operations, not reference-counted holds.
 
+For keyboard focus loss alone, track and release the host's held keys through
+its normal input path, not `fuse_host_release_all()`. This works for disjoint
+outputs. It cannot preserve arbitrary overlapping mappings: different input
+keys, keyboard joystick bindings and independent controllers can write the same
+matrix bit or interface latch. Aggregate by **destination**, sending only the
+first press and last release, when the host owns the mapping. The current API
+cannot recover individual owners from a shared latch. A future source-aware
+API would retain each source's resolved destinations at press time, combine
+holds, and cancel one source without touching others or synthetic typing.
+
 Existing reset/module semantics apply. No input-sampling policy or owned state
 query is provided; do not read live globals concurrently from a UI thread.
 
@@ -474,7 +484,13 @@ a decision is pending. Legacy Quit keeps its existing modal workflow.
 Enable Interface 1 with `fuse_host_config_set_interface1()` before preparation.
 Slots 0–7 correspond to drives 1–8. The host can copy slot state, insert a file,
 create an unformatted cartridge, eject, save to a chosen or retained target,
-and set write protection. A copied filename remains valid after replacement.
+and set write protection. `fuse_host_copy_microdrive_info()` returns an owned
+filename (possibly NULL) valid after replacement and shutdown. Dispose of the
+record with `fuse_microdrive_info_free()`. For a named cartridge, a successful
+`fuse_host_save_microdrive(slot, new_path)` replaces its backing name; NULL
+reuses the current name. Failed writes do not install the requested path.
+Keep a first-save path for an unnamed cartridge in the host and pass it again
+on Save; there is no metadata-only rename or implicit first-save adoption.
 
 Dirty eject, Insert and New return a decision ID for
 `fuse_host_answer_microdrive_eject()`. Incoming file bytes are staged before
@@ -569,8 +585,9 @@ an optional embedded snapshot. `fuse_host_insert_rzx_snapshot()` inserts a
 snapshot into the active recording. `fuse_host_stop_rzx()` stops replay or
 writes the active recording, and `fuse_host_finalise_rzx()` rewrites a chosen
 RZX file using the existing finalisation rules. `--record-rzx OUTPUT` in the
-null host exercises that sequence, continues the saved recording, and reopens
-the finalised result.
+null host checks idle, recording and playback state, rejects an outdated
+rollback generation, selects a versioned point, continues the saved recording
+and reopens the finalised result.
 
 `fuse_host_record_rzx_from_snapshot()` starts from a chosen snapshot;
 `fuse_host_continue_rzx_recording()` restores the final snapshot of a chosen
@@ -578,14 +595,42 @@ recording and writes back to that path on Stop. Both can return joystick
 questions through the same reply API as File Open. Fuse stages the decoded
 input until the choices are resolved; recording starts only after restore.
 
-During a non-competition recording, `fuse_host_copy_rzx_rollback_points()`
-returns an owned array of snapshot frame positions. Roll back to the latest
-snapshot with `fuse_host_rollback_rzx()` or choose a zero-based snapshot ordinal
-with `fuse_host_rollback_rzx_to()`. Use the list from the current recording;
-it is an observation, not a token. The chosen snapshot must match the current
-machine. Rollback truncates the recording before restoring and can park for
-joystick mapping. Declining a mapping does not cancel rollback. Recording
-resumes after restore; a failed restore does not undo the truncation.
+`fuse_host_copy_rzx_state(&state)` fills a caller-owned `fuse_rzx_state` with
+`FUSE_RZX_IDLE`, `FUSE_RZX_PLAYBACK` or `FUSE_RZX_RECORDING`. No disposal is
+needed. Read after an operation or execution turn, including errors: playback
+can finish, Open can stop recording before loading a snapshot, and Pause can
+finalize a competition recording. Reset alone need not end a recording. The
+competition flag describes the active recording, not the settings preference.
+`can_insert_snapshot` follows the host insertion operation (also permitted in
+competition mode); `can_rollback` requires a non-competition recording whose
+latest snapshot matches the current machine. Checking this can scan the RZX
+blocks. Availability is not a guarantee of successful restore or output.
+Pending media decisions disable both actions; normal lifecycle guards, including
+BUSY during a pending Quit, apply to observations. Read the value only on OK.
+
+During a non-competition recording, `fuse_host_rollback_rzx(&request)` rolls
+back to the latest snapshot without enumerating points. For a picker, call
+`fuse_host_copy_rzx_rollback_list(&list)` and display `list->frames[i]` for
+each snapshot. Pass the zero-based ordinal, not the frame number, to
+`fuse_host_select_rzx_rollback_point(list->generation, i, &request)`.
+The chosen snapshot must match the current machine. Rollback truncates the
+recording before restoring and can park for joystick mapping. Declining a
+mapping does not cancel rollback. Recording resumes after restore; a failed
+restore does not undo the truncation.
+
+The owned `fuse_rzx_rollback_list` contains `count` and `frames` (zero and NULL
+when empty). Free the entire list with `fuse_rzx_rollback_list_free(list)`,
+not its array separately. The list survives truncation, replacement and shutdown.
+Copy returns MEDIA_ERROR outside non-competition recording, BUSY during a
+pending decision and NULL in the supplied output on failure.
+
+`list->generation` identifies the copied list, not the general RZX state or a
+pending decision. Starting or continuing a recording, inserting snapshots
+(including autosave/pruning) and rolling back invalidate previous selections.
+Ordinary input frames do not. Selecting from an outdated list or an ended
+recording returns STALE before truncation; reload the list. A pending decision
+takes precedence (BUSY). With a current generation, an out-of-range ordinal
+is INVALID_ARGUMENT.
 
 OK means the dispatcher completed, which in the legacy branches can include cancelled/no-op
 insertion; it does not prove replacement or program-loading completion. MEDIA_ERROR
@@ -689,9 +734,9 @@ enabled during an existing recording. Save/eject still finalize implicitly.
 block (-1 when none) and ordered browser rows. Each row owns its description and
 detail strings using the existing GTK/widget/Win32 browser formatting: description
 is an ASCII type label, details are UTF-8 and may be empty or long. This is display
-text, not raw block metadata, a parallel type enum or the Cocoa archive-info panel.
+text, not raw block metadata. For structured data use the catalog below.
 
-There are no live tape/libspectrum pointers or generation/decision tokens. Copies
+The formatted copy has no live tape/libspectrum pointers or generation tokens. Copies
 remain usable after cursor changes, replacement, eject and shutdown; release the
 whole value with `fuse_tape_info_free`, which accepts NULL and accesses no engine
 state. Later commands resolve then-current state, not the copied rows.
@@ -702,6 +747,25 @@ must not stop competition RZX recording. Recording on an empty deck reports
 recording=true with no blocks until finalization appends intervals. A formatter
 failure returns MEDIA_ERROR with no partial copy; availability is not inferred
 from dirty/playing/recording flags. It is not a complete emulator status API.
+
+`fuse_host_copy_tape_catalog(&catalog)` in `fuse-host-media.h` returns an
+independent `fuse_tape_catalog`. Copy it and the formatted rows in the same
+owner-thread turn without intervening work to join them by zero-based block
+index. `blocks[i].type` is a `libspectrum_tape_type`. Each archive-info row
+owns `entry_count` entries in original order: integer `id` and NUL-terminated
+UTF-8 `text` decoded by libspectrum (TZX CR becomes LF). Repeated and unknown
+IDs are not merged or filtered. Other rows have no entries. This is decoded
+text, not raw file bytes. Empty tape succeeds with zero blocks and NULL rows.
+The query uses local iterators, does not pause or change transport, selection,
+recording or dirty state, and clears the supplied output on failure. Free the
+whole catalog with `fuse_tape_catalog_free()` even after replacement or shutdown.
+
+`fuse_host_select_tape_block(index)` selects a zero-based block on the current
+tape. The host owns browser selection lifetime: discard pending selections and
+refresh the rows after eject or replacement, including failed loads that may
+have changed the deck. Appending a recording preserves existing indices.
+The null host's `--tape-lifecycle INPUT OUTPUT` selects a block and prints
+archive entries from the retained catalog after shutdown.
 
 ## Shared floppy save implementation
 
@@ -855,7 +919,9 @@ legacy selector or automatically applying new pokes. Copy the list with
 Use the copy's generation and zero-based ordinal to enable or disable a trainer
 with `fuse_host_set_pok_trainer()`. Pass a byte value when enabling a trainer
 that asks for one, otherwise pass `-1`. Reload or reset invalidates old selections,
-but existing copies remain readable. Disabling a trainer uses the existing POK
+but existing copies remain readable. A reset can occur during execution, for
+example when replay restores a snapshot. On STALE, refresh the list rather
+than applying the old ordinal to another trainer. Disabling a trainer uses the existing POK
 restore rules. Companion POK discovery and the legacy selector are unchanged.
 The null host's `--open-pok FILE` mode enables and then disables the first
 usable inactive trainer, supplying 42 if the trainer asks for a value.
@@ -866,11 +932,28 @@ baseline. `fuse_host_copy_poke_matches()` returns an owned array of physical
 RAM locations, even where the legacy chooser would show only a count. Machine
 reset invalidates the search, not copies already returned to the host.
 
+`fuse_host_add_poke_watchpoint(matches[i])` creates an unconditional permanent
+physical RAM write watchpoint without a debugger command or an initial stop.
+The bank and bank-relative offset must fall within the current Poke Finder's
+writable search range (otherwise INVALID_ARGUMENT). This is not a general
+mapped-address setter: for example, the 48K maps bank 5 at 0x4000 but its
+legacy finder scans banks 0–2. Unlike POK addresses, bank 8 is physical.
+A copied address carries no machine identity; discard old choices on machine
+change. Use `fuse_host_debugger_copy_watchpoint()` at a watchpoint stop.
+
+After visible memory edits, `fuse_host_invalidate_display()` requests full
+redraw using the existing display path. It does not advance time, unpause,
+present a native view or guarantee an immediately refreshed capture. Both
+operations follow owner-thread admission and return BUSY for pending decisions.
+
 `fuse_host_add_custom_pok_trainer()` appends a trainer without applying it.
 It uses legacy POK addressing: physical banks 0–7 or selector 8 for mapped
 RAM. Finder matches in physical banks 8 and above cannot be passed directly
 as trainer banks. The null host’s `--poke-finder INPUT` mode seeds one byte,
-finds its location, and verifies that disabling the new trainer restores it.
+finds its location, verifies that disabling the new trainer restores it and
+uses a synthetic ROM to trigger a physical write watchpoint on that match.
+`--binary-roundtrip INPUT OUTPUT` invalidates the display after loading screen
+memory and saves those bytes for comparison.
 
 ## IDE and MMC operations
 

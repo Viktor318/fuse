@@ -29,6 +29,7 @@ void filesystem_write_oracle( void );
 
 fuse_disk_drive_info *retained_disk_info;
 fuse_tape_info *retained_tape_info;
+fuse_tape_catalog *retained_catalog;
 
 fuse_host_operation_result
 insert_tape_without_decision( const char *filename )
@@ -44,6 +45,19 @@ check_tape_deck_blocked( fuse_host_operation_result expected )
 {
   fuse_tape_info *info = (fuse_tape_info *)1;
   fuse_media_decision_id request = 1;
+  fuse_tape_catalog *catalog = (fuse_tape_catalog *)1;
+  fuse_rzx_state state;
+  fuse_open_request open;
+  assert( fuse_host_copy_tape_catalog( &catalog ) == expected && !catalog );
+  fuse_rzx_rollback_list *list = (fuse_rzx_rollback_list *)1;
+  assert( fuse_host_copy_rzx_rollback_list( &list ) == expected && !list );
+  assert( fuse_host_copy_rzx_rollback_list( NULL ) == FUSE_HOST_OPERATION_INVALID_ARGUMENT );
+  assert( fuse_host_copy_tape_catalog( NULL ) == FUSE_HOST_OPERATION_INVALID_ARGUMENT );
+  assert( fuse_host_copy_rzx_state( NULL ) == FUSE_HOST_OPERATION_INVALID_ARGUMENT );
+  assert( fuse_host_copy_rzx_state( &state ) == expected );
+  assert( fuse_host_select_rzx_rollback_point( 1, 0, &open ) == expected && !open.id );
+  assert( fuse_host_invalidate_display() == expected );
+  assert( fuse_host_add_poke_watchpoint( (fuse_poke_match){ 0 } ) == expected );
   assert( fuse_host_copy_tape_info( &info ) == expected && !info );
   assert( fuse_host_copy_tape_info( NULL ) == expected );
   assert( fuse_host_toggle_tape_play() == expected );
@@ -716,6 +730,7 @@ host_operations_test( int argc, char **argv )
     assert( provider.rejected == 1 );
     assert( fuse_host_copy_machine_info( &initial ) == FUSE_HOST_OPERATION_NOT_READY );
     assert( fuse_host_copy_machine_list( &models ) == FUSE_HOST_OPERATION_NOT_READY );
+    check_tape_deck_blocked( FUSE_HOST_OPERATION_NOT_READY );
     assert( fuse_run_frame() == FUSE_RUN_NOT_READY );
     assert( fuse_run_tstates( 1 ) == FUSE_RUN_NOT_READY );
     assert( fuse_host_nmi() == FUSE_HOST_OPERATION_NOT_READY );
@@ -774,6 +789,10 @@ host_operations_test( int argc, char **argv )
   assert( !fuse_host_resources_active() );
   check_disk_info_blocked( FUSE_HOST_OPERATION_NOT_READY );
   check_tape_deck_blocked( FUSE_HOST_OPERATION_NOT_READY );
+  if( retained_catalog ) {
+    assert( !strcmp( retained_catalog->blocks[1].entries[2].text, "C" ) );
+    fuse_tape_catalog_free( retained_catalog );
+  }
   if( retained_tape_info ) {
     assert( retained_tape_info->playing && retained_tape_info->modified && retained_tape_info->current_block == 1 );
     assert( retained_tape_info->block_count == 4 && strlen( retained_tape_info->blocks[2].details ) == 20000 );

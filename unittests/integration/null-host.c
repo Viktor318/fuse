@@ -588,6 +588,13 @@ poke_finder_demo( const char *filename )
   printf(
     "host: Poke Finder matched bank %lu offset %04lx; trainer restored RAM\n",
     (unsigned long)bank, (unsigned long)offset );
+  /* The probe ROM writes 42h to the matched byte in its second instruction. */
+  fuse_debugger_watchpoint hit;
+  if( operation( "watch matched RAM", fuse_host_add_poke_watchpoint( matches[0] ) ) ||
+      fuse_run_frame() != FUSE_RUN_DEBUGGER_STOPPED ||
+      operation( "copy hit", fuse_host_debugger_copy_watchpoint( &hit ) ) ||
+      hit.access != FUSE_DEBUGGER_ACCESS_WRITE || hit.address != 0x8000 ) goto done;
+  puts( "host: physical watchpoint hit at 8000" );
   error = 0;
 
 done:
@@ -1011,6 +1018,8 @@ main( int argc, char **argv )
   fuse_host_config *config;
   fuse_disk_drive_info *disk = NULL, *saved_disk = NULL;
   fuse_tape_info *tape_info = NULL, *saved_tape_info = NULL;
+  fuse_tape_catalog *catalog = NULL;
+  fuse_rzx_rollback_list *rollbacks = NULL;
   fuse_init_result init;
   fuse_media_decision_id disk_request;
   fuse_run_result run;
@@ -1091,7 +1100,7 @@ main( int argc, char **argv )
   }
   provider.queued_input = queued_input;
   provider.debugger_step = debugger_step;
-  provider.debugger_watchpoint = debugger_watchpoint;
+  provider.debugger_watchpoint = debugger_watchpoint || poke_finder;
   provider.directory = argv[1]; /* Borrowed through shutdown, not passed as engine CLI. */
 #ifdef NULL_HOST_SETTINGS_CODEC
   if( startup_settings ) {
@@ -1235,8 +1244,11 @@ main( int argc, char **argv )
                                           sizeof( bytes ) ) ) ||
         operation( "copy memory",
                    fuse_host_copy_memory( 0x8000, sizeof( bytes ), bytes ) ) ||
+        operation( "load screen bytes",
+                   fuse_host_load_binary( argv[3], 0x4000, sizeof( bytes ) ) ) ||
+        operation( "invalidate display", fuse_host_invalidate_display() ) ||
         operation( "save binary",
-                   fuse_host_save_binary( argv[4], 0x8000, sizeof( bytes ) ) ) )
+                   fuse_host_save_binary( argv[4], 0x4000, sizeof( bytes ) ) ) )
       goto cleanup;
     printf( "host: RAM at 8000: %02x %02x %02x %02x\n",
             (unsigned)bytes[0], (unsigned)bytes[1],
@@ -1254,12 +1266,26 @@ main( int argc, char **argv )
   }
   if( rzx_record ) {
     fuse_open_request request;
-    if( operation( "record RZX",
+    fuse_rzx_state state;
+    if( operation( "initial RZX state", fuse_host_copy_rzx_state( &state ) ) ||
+        state.mode != FUSE_RZX_IDLE ||
+        operation( "record RZX",
                    fuse_host_start_rzx_recording( argv[3], 1 ) ) ||
         frames( 1, &frame_turns ) ||
+        operation( "recording state", fuse_host_copy_rzx_state( &state ) ) ||
+        state.mode != FUSE_RZX_RECORDING || state.competition ||
+        !state.can_insert_snapshot || !state.can_rollback ||
+        operation( "initial rollbacks", fuse_host_copy_rzx_rollback_list( &rollbacks ) ) ||
+        rollbacks->count != 1 ||
         operation( "insert RZX snapshot", fuse_host_insert_rzx_snapshot() ) ||
+        fuse_host_select_rzx_rollback_point( rollbacks->generation, 0, &request ) !=
+          FUSE_HOST_OPERATION_STALE || request.id ) goto cleanup;
+    fuse_rzx_rollback_list_free( rollbacks );
+    if( operation( "refresh rollbacks", fuse_host_copy_rzx_rollback_list( &rollbacks ) ) ||
+        rollbacks->count != 2 || rollbacks->frames[0] != 0 || rollbacks->frames[1] != 1 ||
         frames( 1, &frame_turns ) ||
-        operation( "roll back RZX", fuse_host_rollback_rzx( &request ) ) ||
+        operation( "roll back RZX", fuse_host_select_rzx_rollback_point(
+                     rollbacks->generation, 1, &request ) ) ||
         frames( 1, &frame_turns ) ||
         operation( "stop recording", fuse_host_stop_rzx() ) ||
         operation( "continue RZX",
@@ -1268,7 +1294,11 @@ main( int argc, char **argv )
         operation( "stop continued recording", fuse_host_stop_rzx() ) ||
         operation( "finalise RZX", fuse_host_finalise_rzx( argv[3] ) ) ||
         operation( "replay RZX", fuse_host_play_rzx( argv[3], &request ) ) ||
-        operation( "stop replay", fuse_host_stop_rzx() ) ) goto cleanup;
+        operation( "playback state", fuse_host_copy_rzx_state( &state ) ) ||
+        state.mode != FUSE_RZX_PLAYBACK || state.can_rollback ||
+        operation( "stop replay", fuse_host_stop_rzx() ) ||
+        operation( "stopped state", fuse_host_copy_rzx_state( &state ) ) ||
+        state.mode != FUSE_RZX_IDLE ) goto cleanup;
     puts( "host: recorded, finalised and reopened RZX" );
     status = EXIT_SUCCESS;
     goto cleanup;
@@ -1382,6 +1412,8 @@ main( int argc, char **argv )
   if( tape_lifecycle ) {
     if( operation( "tape insertion", insert_clean_tape( argv[3] ) ) ||
         operation( "tape rewind", fuse_host_rewind_tape() ) ||
+        operation( "tape catalog", fuse_host_copy_tape_catalog( &catalog ) ) ||
+        !catalog->block_count ||
         operation( "tape selection", fuse_host_select_tape_block( 0 ) ) ||
         operation( "tape play toggle", fuse_host_toggle_tape_play() ) ||
         operation( "playing tape info", fuse_host_copy_tape_info( &tape_info ) ) ) goto cleanup;
@@ -1392,6 +1424,7 @@ main( int argc, char **argv )
         operation( "tape rewind", fuse_host_rewind_tape() ) ||
         operation( "tape save", fuse_host_save_tape_file( argv[4] ) ) ||
         operation( "saved tape info", fuse_host_copy_tape_info( &saved_tape_info ) ) ||
+        saved_tape_info->block_count != catalog->block_count ||
         eject_saved_tape() ||
         operation( "empty tape info", fuse_host_copy_tape_info( &tape_info ) ) ) goto cleanup;
     print_tape_info( "saved tape copy", saved_tape_info );
@@ -1488,6 +1521,19 @@ main( int argc, char **argv )
 
 cleanup:
   if( prepared ) fuse_shutdown(); /* Also valid after a failed mutation. */
+  if( status == EXIT_SUCCESS && rzx_record && rollbacks->frames[1] != 1 )
+    status = EXIT_FAILURE;
+  fuse_rzx_rollback_list_free( rollbacks );
+  if( catalog ) {
+    for( size_t i = 0; i < catalog->block_count; i++ ) {
+      const fuse_tape_catalog_block *row = &catalog->blocks[i];
+      if( row->type != LIBSPECTRUM_TAPE_BLOCK_ARCHIVE_INFO ) continue;
+      for( size_t j = 0; j < row->entry_count; j++ )
+        printf( "host: archive block=%zu id=%d text=%s\n", i,
+                row->entries[j].id, row->entries[j].text );
+    }
+    fuse_tape_catalog_free( catalog );
+  }
   if( saved_disk ) print_disk_info( "retained copy after shutdown", saved_disk );
   fuse_disk_drive_info_free( saved_disk );
   fuse_disk_drive_info_free( disk );

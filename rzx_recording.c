@@ -56,6 +56,9 @@ size_t rzx_in_allocated;
 int rzx_recording;
 int rzx_competition_mode;
 
+/* Version the snapshot ordinals, not the stream of input frames. */
+static uint64_t rollback_generation;
+
 static size_t autosave_frame_count;
 static int autosave_pending;
 static char *rzx_filename;
@@ -121,6 +124,7 @@ rzx_insert_snapshot( void )
   }
   error = libspectrum_rzx_add_snap( rzx, snap, 0 );
   if( error ) libspectrum_snap_free( snap );
+  else rollback_generation++;
   libspectrum_rzx_start_input( rzx, tstates );
   return error;
 }
@@ -219,6 +223,7 @@ start_recording( libspectrum_rzx *to_rzx, int competition_mode )
   autosave_frame_count = 0;
   autosave_pending = 0;
 
+  rollback_generation++;
   rzx_recording = 1;
 
   ui_menu_activate( UI_MENU_ITEM_RECORDING, 1 );
@@ -536,6 +541,7 @@ rzx_frame_interrupt_complete( void )
 
   libspectrum_rzx_start_input( rzx, tstates );
   autosave_prune();
+  rollback_generation++; /* Covers both insertion and pruning. */
 
   return 0;
 }
@@ -703,6 +709,7 @@ rzx_rollback( void )
 
   error = libspectrum_rzx_rollback( rzx, &snap );
   if( error ) return error;
+  rollback_generation++;
 
   error = start_after_rollback( snap );
   if( error ) return error;
@@ -711,62 +718,102 @@ rzx_rollback( void )
 }
 
 static fuse_host_operation_result
-check_host_rollback( void )
+check_host_rollback( const uint64_t *generation )
 {
   fuse_host_operation_result result = fuse_engine_check_operation();
   if( result != FUSE_HOST_OPERATION_OK ) return result;
   if( fuse_engine_pending_decision() != FUSE_DECISION_NONE )
     return FUSE_HOST_OPERATION_BUSY;
+  if( generation && ( !rzx_recording || *generation != rollback_generation ) )
+    return FUSE_HOST_OPERATION_STALE;
   if( !rzx_recording || rzx_competition_mode )
     return FUSE_HOST_OPERATION_MEDIA_ERROR;
   return FUSE_HOST_OPERATION_OK;
 }
 
-fuse_host_operation_result
-fuse_host_copy_rzx_rollback_points( size_t **frames, size_t *count )
-{
-  GSList *points, *item;
-  size_t i = 0;
-  fuse_host_operation_result result;
-  if( !frames || !count ) return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
-  *frames = NULL;
-  *count = 0;
-  result = check_host_rollback();
-  if( result != FUSE_HOST_OPERATION_OK ) return result;
-  points = get_rollback_list( rzx, 0 );
-  *count = g_slist_length( points );
-  if( *count ) *frames = libspectrum_new( size_t, *count );
-  for( item = points; item; item = item->next )
-    (*frames )[i++] = (size_t)(uintptr_t)item->data;
-  g_slist_free( points );
-  return FUSE_HOST_OPERATION_OK;
-}
-
-static fuse_host_operation_result
-host_rollback( int latest, size_t point, fuse_open_request *request )
+static libspectrum_snap *
+rollback_snapshot( int latest, size_t point )
 {
   libspectrum_snap *snap = NULL;
   libspectrum_rzx_iterator it;
-  size_t remaining = point;
+  for( it = libspectrum_rzx_iterator_begin( rzx ); it;
+       it = libspectrum_rzx_iterator_next( it ) ) {
+    if( libspectrum_rzx_iterator_get_type( it ) != LIBSPECTRUM_RZX_SNAPSHOT_BLOCK )
+      continue;
+    if( latest || !point ) snap = libspectrum_rzx_iterator_get_snap( it );
+    if( !latest && !point ) break;
+    if( !latest ) point--;
+  }
+  return snap;
+}
+
+fuse_host_operation_result
+fuse_host_copy_rzx_state( fuse_rzx_state *state )
+{
+  fuse_host_operation_result result = fuse_engine_check_operation();
+  if( !state ) return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
+  if( result != FUSE_HOST_OPERATION_OK ) return result;
+  *state = (fuse_rzx_state){ .mode = rzx_playback ? FUSE_RZX_PLAYBACK : FUSE_RZX_IDLE };
+  if( rzx_recording ) {
+    state->mode = FUSE_RZX_RECORDING;
+    state->competition = !!rzx_competition_mode;
+    state->can_insert_snapshot = fuse_engine_pending_decision() == FUSE_DECISION_NONE;
+    if( state->can_insert_snapshot && !state->competition ) {
+      libspectrum_snap *snap = rollback_snapshot( 1, 0 );
+      state->can_rollback = snap && libspectrum_snap_machine( snap ) == machine_current->machine;
+    }
+  }
+  return FUSE_HOST_OPERATION_OK;
+}
+
+fuse_host_operation_result
+fuse_host_copy_rzx_rollback_list( fuse_rzx_rollback_list **list )
+{
+  fuse_rzx_rollback_list *copy;
+  GSList *points, *item;
+  size_t i = 0;
+  fuse_host_operation_result result;
+  if( !list ) return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
+  *list = NULL;
+  result = check_host_rollback( NULL );
+  if( result != FUSE_HOST_OPERATION_OK ) return result;
+
+  points = get_rollback_list( rzx, 0 );
+  copy = libspectrum_new0( fuse_rzx_rollback_list, 1 );
+  copy->generation = rollback_generation;
+  copy->count = g_slist_length( points );
+  if( copy->count ) copy->frames = libspectrum_new( size_t, copy->count );
+  for( item = points; item; item = item->next )
+    copy->frames[i++] = (size_t)(uintptr_t)item->data;
+  g_slist_free( points );
+  *list = copy;
+  return FUSE_HOST_OPERATION_OK;
+}
+
+void
+fuse_rzx_rollback_list_free( fuse_rzx_rollback_list *list )
+{
+  if( !list ) return;
+  libspectrum_free( list->frames );
+  libspectrum_free( list );
+}
+
+static fuse_host_operation_result
+host_rollback( const uint64_t *generation, size_t point, fuse_open_request *request )
+{
+  int latest = !generation;
+  libspectrum_snap *snap;
   fuse_host_operation_result result;
   int error;
 
   if( !request ) return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
   *request = (fuse_open_request){ 0 };
-  result = check_host_rollback();
+  result = check_host_rollback( generation );
   if( result != FUSE_HOST_OPERATION_OK ) return result;
 
   /* Validate before truncating. Changing machines stops the recording and
      would invalidate its borrowed snapshot. */
-  for( it = libspectrum_rzx_iterator_begin( rzx ); it;
-       it = libspectrum_rzx_iterator_next( it ) ) {
-    if( libspectrum_rzx_iterator_get_type( it ) !=
-        LIBSPECTRUM_RZX_SNAPSHOT_BLOCK )
-      continue;
-    if( latest || !remaining ) snap = libspectrum_rzx_iterator_get_snap( it );
-    if( !latest && !remaining ) break;
-    if( !latest ) remaining--;
-  }
+  snap = rollback_snapshot( latest, point );
   if( !snap ) return latest ? FUSE_HOST_OPERATION_MEDIA_ERROR :
            FUSE_HOST_OPERATION_INVALID_ARGUMENT;
   if( libspectrum_snap_machine( snap ) != machine_current->machine )
@@ -777,6 +824,7 @@ host_rollback( int latest, size_t point, fuse_open_request *request )
   error = latest ? libspectrum_rzx_rollback( rzx, &snap ) :
           libspectrum_rzx_rollback_to( rzx, &snap, point );
   if( !error ) {
+    rollback_generation++; /* Already truncated, even if restore parks/fails. */
     autosave_pending = 0;
     error = snapshot_request_rzx_rollback( snap, request );
     if( !request->id ) error = rzx_finish_rollback( error );
@@ -792,13 +840,14 @@ host_rollback( int latest, size_t point, fuse_open_request *request )
 fuse_host_operation_result
 fuse_host_rollback_rzx( fuse_open_request *request )
 {
-  return host_rollback( 1, 0, request );
+  return host_rollback( NULL, 0, request );
 }
 
 fuse_host_operation_result
-fuse_host_rollback_rzx_to( size_t point, fuse_open_request *request )
+fuse_host_select_rzx_rollback_point( uint64_t generation, size_t ordinal,
+                                     fuse_open_request *request )
 {
-  return host_rollback( 0, point, request );
+  return host_rollback( &generation, ordinal, request );
 }
 
 int
@@ -816,6 +865,7 @@ rzx_rollback_to( void )
 
   error = libspectrum_rzx_rollback_to( rzx, &snap, which );
   if( error ) return error;
+  rollback_generation++;
 
   error = start_after_rollback( snap );
   if( error ) return error;

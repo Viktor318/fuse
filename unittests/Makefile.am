@@ -403,6 +403,9 @@ check-null-host: unittests/nullhostlink unittests/nullhostsource unittests/nullh
 	  mkdir empty invalid only48; printf x > invalid/48.rom; \
 	  printf '\002\000\377\377' > sample.tap; printf x > malformed.tap; printf x > malformed.udi; \
 	  printf 'not a TZX header\n' > malformed.tzx; \
+	  printf 'ZXTape!\032\001\024\020\000\000\002\000\377\377\062\012\000\003\000\001A\376\001B\000\001C' > archive.tzx; \
+	  printf '%s\n' 'host: archive block=1 id=0 text=A' 'host: archive block=1 id=254 text=B' \
+	    'host: archive block=1 id=0 text=C' > expected-archive; \
 	  printf 'NCustom\nZ 8 32769 256 0\nY\n\000' > sample.pok; \
 	  printf '\022\064\000\377' > sample.bin; \
 	  "$$root/legacyenginelinktest$(EXEEXT)" --host-operations-test disk-fixture "$$roms"; \
@@ -531,6 +534,7 @@ check-null-host: unittests/nullhostlink unittests/nullhostsource unittests/nullh
 	    for input in sample.bin descending.bin; do \
 	      "$$program" only48 --poke-finder "$$input" > "$$consumer-poke-finder.out" 2> "$$consumer-poke-finder.err"; \
 	      grep -Fx 'host: Poke Finder matched bank 2 offset 0000; trainer restored RAM' "$$consumer-poke-finder.out" > /dev/null; \
+	      grep -Fx 'host: physical watchpoint hit at 8000' "$$consumer-poke-finder.out" > /dev/null; \
 	    done; rm descending.bin; \
 	    "$$program" only48 --open joystick.szx > "$$consumer-open-joystick.out" 2> "$$consumer-open-joystick.err"; \
 	    cmp expected-open-joystick "$$consumer-open-joystick.out"; \
@@ -592,6 +596,10 @@ check-null-host: unittests/nullhostlink unittests/nullhostsource unittests/nullh
 	      > "$$consumer-tape-roundtrip.out" 2> "$$consumer-tape-roundtrip.err"; \
 	    cmp expected-tape-life "$$consumer-tape-roundtrip.out"; cmp sample.tap tape-roundtrip.tap; \
 	    rm tape-life.tzx tape-roundtrip.tap; \
+	    "$$program" only48 --tape-lifecycle archive.tzx "$$consumer-archive.tzx" \
+	      > "$$consumer-archive.out" 2> "$$consumer-archive.err"; \
+	    grep '^host: archive ' "$$consumer-archive.out" | cmp expected-archive -; \
+	    rm "$$consumer-archive.tzx"; \
 	    "$$program" only48 --filesystem sample.tap > "$$consumer-filesystem.out" 2> "$$consumer-filesystem.err"; \
 	    cmp expected-filesystem "$$consumer-filesystem.out"; \
 	    { printf 'RS-IDE\032\021\000\200\000'; printf '\000%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13; \

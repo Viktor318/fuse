@@ -107,13 +107,37 @@ fuse_host_operation_result fuse_host_record_rzx_from_snapshot(
   fuse_open_request *request );
 fuse_host_operation_result fuse_host_continue_rzx_recording(
   const char *filename, fuse_open_request *request );
-/* Owned array of frame positions, indexed by snapshot ordinal. Free with
-   libspectrum_free(). Select against the current recording, not an old list. */
-fuse_host_operation_result fuse_host_copy_rzx_rollback_points( size_t **frames,
-                                                               size_t *count );
+
+typedef enum fuse_rzx_mode {
+  FUSE_RZX_IDLE, FUSE_RZX_PLAYBACK, FUSE_RZX_RECORDING
+} fuse_rzx_mode;
+
+typedef struct fuse_rzx_state {
+  fuse_rzx_mode mode;
+  int competition, can_insert_snapshot, can_rollback;
+} fuse_rzx_state;
+
+/* Caller storage. Availability reflects the current host operations (rollback
+   to latest); pending media decisions disable both actions, not observation. */
+fuse_host_operation_result fuse_host_copy_rzx_state( fuse_rzx_state *state );
+
+typedef struct fuse_rzx_rollback_list {
+  uint64_t generation;
+  size_t count;
+  size_t *frames; /* One per snapshot, in order; NULL for an empty list. */
+} fuse_rzx_rollback_list;
+
+/* Owned list for delayed selection. Free the whole list, even after shutdown;
+   NULL is allowed. A changed list or ended recording makes the generation
+   STALE. Selection takes a zero-based ordinal, not a frame number. */
+fuse_host_operation_result fuse_host_copy_rzx_rollback_list(
+  fuse_rzx_rollback_list **list );
+void fuse_rzx_rollback_list_free( fuse_rzx_rollback_list *list );
+fuse_host_operation_result fuse_host_select_rzx_rollback_point(
+  uint64_t generation, size_t ordinal, fuse_open_request *request );
+
+/* Roll back to the latest snapshot without first copying a list. */
 fuse_host_operation_result fuse_host_rollback_rzx( fuse_open_request *request );
-fuse_host_operation_result fuse_host_rollback_rzx_to( size_t point,
-                                                      fuse_open_request *request );
 fuse_host_operation_result fuse_host_insert_rzx_snapshot( void );
 fuse_host_operation_result fuse_host_stop_rzx( void );
 fuse_host_operation_result fuse_host_finalise_rzx( const char *filename );
@@ -176,6 +200,30 @@ fuse_host_operation_result fuse_host_toggle_tape_play( void );
 fuse_host_operation_result fuse_host_stop_tape( void );
 fuse_host_operation_result fuse_host_rewind_tape( void );
 fuse_host_operation_result fuse_host_select_tape_block( int block );
+
+/* Parallel to the formatted tape rows, in original order. Archive IDs are
+   unfiltered. Text is owned NUL-terminated UTF-8 as decoded by libspectrum. */
+typedef struct fuse_tape_archive_entry {
+  int id;
+  char *text;
+} fuse_tape_archive_entry;
+
+typedef struct fuse_tape_catalog_block {
+  libspectrum_tape_type type;
+  size_t entry_count;
+  fuse_tape_archive_entry *entries;
+} fuse_tape_catalog_block;
+
+typedef struct fuse_tape_catalog {
+  size_t block_count;
+  fuse_tape_catalog_block *blocks;
+} fuse_tape_catalog;
+
+/* Independent copy, including all strings. Empty tape returns an empty catalog.
+   Free the whole copy even after shutdown. NULL-safe. The host must discard
+   stale browser selections before using fuse_host_select_tape_block(). */
+fuse_host_operation_result fuse_host_copy_tape_catalog( fuse_tape_catalog **catalog );
+void fuse_tape_catalog_free( fuse_tape_catalog *catalog );
 fuse_host_operation_result fuse_host_save_tape_file( const char *filename );
 /* Prompt-free eject. NEEDS_DECISION sets a nonzero ID; all other results
    clear it. Repeated eject returns the same ID; pending replacement is BUSY. */

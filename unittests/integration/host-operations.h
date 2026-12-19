@@ -72,6 +72,7 @@ extern struct host_test_rom_provider provider;
 
 extern fuse_disk_drive_info *retained_disk_info;
 extern fuse_tape_info *retained_tape_info;
+extern fuse_tape_catalog *retained_catalog;
 
 void check_tape_info( void );
 void check_tape_deck( void );

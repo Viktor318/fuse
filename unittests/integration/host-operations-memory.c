@@ -17,6 +17,7 @@
 */
 
 #include "host-operations.h"
+#include "fuse-host-debugger.h"
 
 void
 check_host_poke_finder( void )
@@ -35,6 +36,30 @@ check_host_poke_finder( void )
           FUSE_HOST_OPERATION_INVALID_ARGUMENT );
   assert( fuse_host_reset_poke_finder() == OK );
   assert( fuse_host_copy_poke_matches( &matches, &count ) == OK && count );
+  assert( fuse_host_add_poke_watchpoint( (fuse_poke_match){ SIZE_MAX, 0 } ) ==
+          FUSE_HOST_OPERATION_INVALID_ARGUMENT );
+  assert( fuse_host_add_poke_watchpoint( (fuse_poke_match){ matches[0].bank, 0x4000 } ) ==
+          FUSE_HOST_OPERATION_INVALID_ARGUMENT );
+  /* The 48K maps physical bank zero at 0xc000. */
+  assert( !matches[0].bank && !matches[0].offset );
+  assert( fuse_host_add_poke_watchpoint( matches[0] ) == OK );
+  /* A real LD (0xc000),A must hit the physical match, without a manual break. */
+  z80.pc.w = 0x8000;
+  writebyte_internal( 0x8000, 0x32 );
+  writebyte_internal( 0x8001, 0 );
+  writebyte_internal( 0x8002, 0xc0 );
+  assert( fuse_run_frame() == FUSE_RUN_DEBUGGER_STOPPED );
+  fuse_debugger_watchpoint hit;
+  assert( fuse_host_debugger_copy_watchpoint( &hit ) == OK );
+  assert( hit.access == FUSE_DEBUGGER_ACCESS_WRITE && hit.address == 0xc000 );
+  fuse_debugger_views *views;
+  assert( fuse_host_debugger_copy_views( &views ) == OK && views->breakpoint_count == 1 );
+  fuse_debugger_breakpoint_info *bp = views->breakpoints;
+  assert( bp->type == DEBUGGER_BREAKPOINT_TYPE_WRITE && bp->life == DEBUGGER_BREAKPOINT_LIFE_PERMANENT );
+  assert( bp->value.address.source && (size_t)bp->value.address.page == matches[0].bank );
+  assert( bp->value.address.offset == matches[0].offset );
+  fuse_debugger_views_free( views );
+  assert( fuse_host_debugger_continue() == OK );
   assert( fuse_host_reset( FUSE_HOST_RESET_SOFT ) == OK );
   assert( fuse_host_filter_poke_finder( FUSE_POKE_EXACT,
                                         0 ) == FUSE_HOST_OPERATION_STALE );
@@ -70,6 +95,12 @@ check_host_binary( void )
   assert( !compat_file_exists( "output.bin" ) );
   assert( !fuse_emulation_pause() );
   assert( fuse_host_load_binary( "input.bin", 0xfffc, sizeof( copy ) ) == OK );
+  assert( fuse_host_load_binary( "input.bin", 0x4000, sizeof( copy ) ) == OK );
+  libspectrum_dword before = tstates;
+  assert( fuse_host_invalidate_display() == OK && tstates == before &&
+          fuse_emulation_paused == 1 );
+  assert( fuse_host_copy_memory( 0x4000, sizeof( copy ), copy ) == OK );
+  assert( !memcmp( copy, input, sizeof( copy ) ) );
   assert( fuse_host_load_binary( "input.bin", 0xfffa,
                                  sizeof( input ) + 1 ) ==
           FUSE_HOST_OPERATION_MEDIA_ERROR );

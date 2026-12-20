@@ -27,9 +27,11 @@
    Startup media paths, communication endpoints and debugger commands are
    rejected before consuming the preparation attempt. Attach media explicitly
    after preparation. CLI help/version and internal-test flags are ignored.
-   The ROM provider receives the configured ROM names. */
+   The ROM provider receives the configured ROM names. Optional callbacks
+   follow the same lifetime and owner-thread rules as fuse_host_prepare(). */
 fuse_init_result fuse_host_prepare_settings(
-  const settings_info *settings, const fuse_host_resources *resources );
+  const settings_info *settings, const fuse_host_resources *resources,
+  const fuse_host_callbacks *callbacks );
 
 /* Matching generated settings.h required. Free the owned copy with the
    function below. Runtime emulator options may change; startup fields and

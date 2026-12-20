@@ -839,6 +839,55 @@ fuse_host_copy_tape_info( fuse_tape_info **info )
   return FUSE_HOST_OPERATION_OK;
 }
 
+void
+fuse_tape_catalog_free( fuse_tape_catalog *catalog )
+{
+  size_t i, j;
+  if( !catalog ) return;
+  for( i = 0; i < catalog->block_count; i++ ) {
+    fuse_tape_catalog_block *row = &catalog->blocks[i];
+    for( j = 0; j < row->entry_count; j++ ) libspectrum_free( row->entries[j].text );
+    libspectrum_free( row->entries );
+  }
+  libspectrum_free( catalog->blocks );
+  libspectrum_free( catalog );
+}
+
+fuse_host_operation_result
+fuse_host_copy_tape_catalog( fuse_tape_catalog **catalog )
+{
+  fuse_host_operation_result result = fuse_engine_check_operation();
+  fuse_tape_catalog *copy;
+  libspectrum_tape_iterator iterator;
+  libspectrum_tape_block *block;
+  size_t i, j;
+  if( !catalog ) return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
+  *catalog = NULL;
+  if( result != FUSE_HOST_OPERATION_OK ) return result;
+
+  fuse_engine_begin_operation();
+  copy = libspectrum_new0( fuse_tape_catalog, 1 );
+  copy->block_count = libspectrum_tape_count( tape );
+  if( copy->block_count )
+    copy->blocks = libspectrum_new0( fuse_tape_catalog_block, copy->block_count );
+  for( block = libspectrum_tape_iterator_init( &iterator, tape ), i = 0; block;
+       block = libspectrum_tape_iterator_next( &iterator ), i++ ) {
+    fuse_tape_catalog_block *row = &copy->blocks[i];
+    row->type = libspectrum_tape_block_type( block );
+    if( row->type != LIBSPECTRUM_TAPE_BLOCK_ARCHIVE_INFO ) continue;
+    row->entry_count = libspectrum_tape_block_count( block );
+    if( !row->entry_count ) continue;
+    row->entries = libspectrum_new( fuse_tape_archive_entry, row->entry_count );
+    for( j = 0; j < row->entry_count; j++ ) {
+      row->entries[j].id = libspectrum_tape_block_ids( block, j );
+      row->entries[j].text = utils_safe_strdup( libspectrum_tape_block_texts( block, j ) );
+    }
+  }
+  fuse_engine_end_operation();
+  *catalog = copy;
+  return FUSE_HOST_OPERATION_OK;
+}
+
 fuse_host_operation_result
 fuse_host_toggle_tape_play( void )
 {

@@ -27,6 +27,7 @@
 
 #include "libspectrum.h"
 
+#include "debugger/debugger.h"
 #include "fuse-engine.h"
 #include "fuse-host-memory.h"
 #include "machine.h"
@@ -182,6 +183,32 @@ check_host_search( void )
       fuse_engine_pending_decision() != FUSE_DECISION_NONE )
     return FUSE_HOST_OPERATION_BUSY;
   return result;
+}
+
+fuse_host_operation_result
+fuse_host_add_poke_watchpoint( fuse_poke_match match )
+{
+  size_t page, limit;
+  int error;
+  fuse_host_operation_result result = check_host_search();
+  if( result != FUSE_HOST_OPERATION_OK ) return result;
+  limit = MEMORY_PAGES_IN_16K * machine_current->ram.valid_pages;
+  for( page = 0; page < limit; page++ ) {
+    const memory_page *mapping = &memory_map_ram[page];
+    if( mapping->writable && mapping->page_num >= 0 &&
+        (size_t)mapping->page_num == match.bank && match.offset >= mapping->offset &&
+        match.offset - mapping->offset < MEMORY_PAGE_SIZE ) break;
+  }
+  if( page == limit ) return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
+
+  fuse_engine_begin_operation();
+  debugger_host_set_context( 1 );
+  error = debugger_breakpoint_add_address( DEBUGGER_BREAKPOINT_TYPE_WRITE,
+    memory_source_ram, match.bank, match.offset, 0,
+    DEBUGGER_BREAKPOINT_LIFE_PERMANENT, NULL );
+  debugger_host_set_context( 0 );
+  fuse_engine_end_operation();
+  return error ? FUSE_HOST_OPERATION_MEDIA_ERROR : FUSE_HOST_OPERATION_OK;
 }
 
 fuse_host_operation_result

@@ -6010,14 +6010,31 @@ Writing configuration always goes to the XDG location.
 .PP
 .I "~/.config/fuse-emulator/fuserc"
 .RS
-If $XDG_CONFIG_HOME is unset, this is the location of the configuration
-file.
+If $XDG_CONFIG_HOME is unset, empty, or set to a relative path, this is
+the location of the configuration file.
 .RE
 .PP
 .I "$HOME/.fuserc"
 .RS
 If neither of previous files exist, reading falls back to this file
 as it was the default location until Fuse 1.7.0.
+.RE
+.PP
+.I "$XDG_DATA_HOME/fuse"
+.RS
+On Unix systems this is the per-user data directory of Fuse, searched
+for ROMs and other data files. If $XDG_DATA_HOME is unset, empty, or
+set to a relative path, this defaults to ~/.local/share/fuse.
+.RE
+.PP
+.I "$XDG_DATA_DIRS/fuse"
+.RS
+Fuse also searches a
+.I fuse
+subdirectory of each directory listed in $XDG_DATA_DIRS, which is a
+colon-separated list of absolute paths defaulting to
+/usr/local/share:/usr/share. User-specific data takes precedence over
+these, which in turn take precedence over the installed data directory.
 .RE
 .PP
 .I "%USERPROFILE%\\\\fuse.cfg"

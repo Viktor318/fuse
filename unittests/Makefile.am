@@ -336,7 +336,7 @@ if ENABLE_INTERNAL_TESTS
 check_PROGRAMS += unittests/legacyenginelinktest unittests/legacyenginesourcetest \
                   unittests/startupownershiptest
 unittests_startupownershiptest_SOURCES = unittests/startupownershiptest.c
-unittests_startupownershiptest_LDADD = libfuse.la $(FUSE_UI_LINK)
+unittests_startupownershiptest_LDADD = libfuse.la $(FUSE_UI_LINK) $(FUSE_CORE_LIBS)
 host_operation_test_files = \
   unittests/integration/host-operations.h \
   unittests/integration/host-operations-main.c \
@@ -354,7 +354,7 @@ unittests_legacyenginelinktest_SOURCES = unittests/legacyenginetest.c \
                                        unittests/snapshotfiletest.c \
                                        unittests/filesystemtest.c \
                                        unittests/legacylifecycletest.c
-unittests_legacyenginelinktest_LDADD = libfuse.la $(FUSE_UI_LINK)
+unittests_legacyenginelinktest_LDADD = libfuse.la $(FUSE_UI_LINK) $(FUSE_CORE_LIBS)
 unittests_legacyenginesourcetest_SOURCES = unittests/legacyenginetest.c \
                                         unittests/hostpreparetest.c \
                                         $(host_operation_test_files) \
@@ -363,7 +363,7 @@ unittests_legacyenginesourcetest_SOURCES = unittests/legacyenginetest.c \
                                         unittests/legacylifecycletest.c \
                                         $(libfuse_la_SOURCES)
 unittests_legacyenginesourcetest_CPPFLAGS = $(AM_CPPFLAGS)
-unittests_legacyenginesourcetest_LDADD = $(libfuse_la_LIBADD) $(FUSE_UI_LINK)
+unittests_legacyenginesourcetest_LDADD = $(libfuse_la_LIBADD) $(FUSE_UI_LINK) $(FUSE_CORE_LIBS)
 unittests_legacyenginesourcetest_DEPENDENCIES = $(libfuse_la_DEPENDENCIES) $(FUSE_UI_OBJECTS)
 $(unittests_legacyenginesourcetest_OBJECTS): config.h
 
@@ -373,7 +373,7 @@ check_PROGRAMS += unittests/tapesaveuitest
 unittests_tapesaveuitest_SOURCES = unittests/tapesaveuitest.c unittests/tapesaveui.c
 TAPE_TEST_UI_OBJECTS = $(FUSE_UI_MENU_OBJECTS) $(FUSE_UI_MEDIA_OBJECTS) \
                        $(FUSE_UI_SETTINGS_OBJECTS) $(FUSE_UI_BACKEND_OBJECTS)
-unittests_tapesaveuitest_LDADD = libfuse.la $(TAPE_TEST_UI_OBJECTS) $(FUSE_UI_LIBS)
+unittests_tapesaveuitest_LDADD = libfuse.la $(TAPE_TEST_UI_OBJECTS) $(FUSE_UI_LIBS) $(FUSE_CORE_LIBS)
 unittests_tapesaveuitest_DEPENDENCIES = libfuse.la $(TAPE_TEST_UI_OBJECTS)
 LIFECYCLE_CHECK_TARGETS += check-tape-save-ui
 PHONY_TARGETS += check-tape-save-ui
@@ -387,7 +387,7 @@ check-tape-save-ui: unittests/tapesaveuitest
 # Real recorder with controlled append failures and selected-menu reentry.
 check_PROGRAMS += unittests/taperecordtest
 unittests_taperecordtest_SOURCES = unittests/taperecordtest.c
-unittests_taperecordtest_LDADD = libfuse.la $(FUSE_UI_LINK)
+unittests_taperecordtest_LDADD = libfuse.la $(FUSE_UI_LINK) $(FUSE_CORE_LIBS)
 LIFECYCLE_CHECK_TARGETS += check-tape-recording
 PHONY_TARGETS += check-tape-recording
 check-tape-recording: unittests/taperecordtest
@@ -402,7 +402,7 @@ unittests_floppysaveuitest_SOURCES = unittests/floppysaveuitest.c unittests/flop
 unittests_floppysaveuitest_CPPFLAGS = $(AM_CPPFLAGS)
 FLOPPY_TEST_UI_OBJECTS = $(FUSE_UI_ENTRY_OBJECTS) $(FUSE_UI_MENU_OBJECTS) \
                          $(FUSE_UI_SETTINGS_OBJECTS) $(FUSE_UI_BACKEND_OBJECTS)
-unittests_floppysaveuitest_LDADD = libfuse.la $(FLOPPY_TEST_UI_OBJECTS) $(FUSE_UI_LIBS)
+unittests_floppysaveuitest_LDADD = libfuse.la $(FLOPPY_TEST_UI_OBJECTS) $(FUSE_UI_LIBS) $(FUSE_CORE_LIBS)
 unittests_floppysaveuitest_DEPENDENCIES = libfuse.la $(FLOPPY_TEST_UI_OBJECTS)
 unittests_floppysavelegacytest_SOURCES = $(unittests_floppysaveuitest_SOURCES)
 unittests_floppysavelegacytest_CPPFLAGS = $(AM_CPPFLAGS) -DFUSE_MEDIA_SAVE_BASELINE
@@ -436,16 +436,16 @@ noinst_HEADERS += unittests/integration/memory-filesystem.h
 check_PROGRAMS += unittests/nullhostlink unittests/nullhostsource unittests/nullhostcodec
 unittests_nullhostcodec_SOURCES = unittests/integration/null-host.c
 unittests_nullhostcodec_CPPFLAGS = $(AM_CPPFLAGS) -DNULL_HOST_SETTINGS_CODEC
-unittests_nullhostcodec_LDADD = libfuse.la $(NULL_HOST_UI_OBJECTS) settings-file.$(OBJEXT) $(FUSE_UI_LIBS)
+unittests_nullhostcodec_LDADD = libfuse.la $(NULL_HOST_UI_OBJECTS) settings-file.$(OBJEXT) $(FUSE_UI_LIBS) $(FUSE_CORE_LIBS)
 unittests_nullhostcodec_DEPENDENCIES = libfuse.la $(NULL_HOST_UI_OBJECTS) settings-file.$(OBJEXT)
 unittests_nullhostlink_SOURCES = unittests/integration/null-host.c
 NULL_HOST_UI_OBJECTS = $(FUSE_UI_ENTRY_OBJECTS) $(FUSE_UI_MENU_OBJECTS) \
                        $(FUSE_UI_MEDIA_OBJECTS) $(FUSE_UI_BACKEND_OBJECTS)
-unittests_nullhostlink_LDADD = libfuse.la $(NULL_HOST_UI_OBJECTS) $(FUSE_UI_LIBS)
+unittests_nullhostlink_LDADD = libfuse.la $(NULL_HOST_UI_OBJECTS) $(FUSE_UI_LIBS) $(FUSE_CORE_LIBS)
 unittests_nullhostlink_DEPENDENCIES = libfuse.la $(NULL_HOST_UI_OBJECTS)
 unittests_nullhostsource_SOURCES = unittests/integration/null-host.c $(libfuse_la_SOURCES)
 unittests_nullhostsource_CPPFLAGS = $(AM_CPPFLAGS)
-unittests_nullhostsource_LDADD = $(libfuse_la_LIBADD) $(NULL_HOST_UI_OBJECTS) $(FUSE_UI_LIBS)
+unittests_nullhostsource_LDADD = $(libfuse_la_LIBADD) $(NULL_HOST_UI_OBJECTS) $(FUSE_UI_LIBS) $(FUSE_CORE_LIBS)
 unittests_nullhostsource_DEPENDENCIES = $(libfuse_la_DEPENDENCIES) $(NULL_HOST_UI_OBJECTS)
 $(unittests_nullhostsource_OBJECTS): config.h
 
@@ -460,6 +460,9 @@ check-null-host: unittests/nullhostlink unittests/nullhostsource unittests/nullh
 	  mkdir empty invalid only48; printf x > invalid/48.rom; \
 	  printf '\002\000\377\377' > sample.tap; printf x > malformed.tap; printf x > malformed.udi; \
 	  printf 'not a TZX header\n' > malformed.tzx; \
+	  printf 'ZXTape!\032\001\024\020\000\000\002\000\377\377\062\012\000\003\000\001A\376\001B\000\001C' > archive.tzx; \
+	  printf '%s\n' 'host: archive block=1 id=0 text=A' 'host: archive block=1 id=254 text=B' \
+	    'host: archive block=1 id=0 text=C' > expected-archive; \
 	  printf 'NCustom\nZ 8 32769 256 0\nY\n\000' > sample.pok; \
 	  printf '\022\064\000\377' > sample.bin; \
 	  "$$root/legacyenginelinktest$(EXEEXT)" --host-operations-test disk-fixture "$$roms"; \
@@ -552,6 +555,9 @@ check-null-host: unittests/nullhostlink unittests/nullhostsource unittests/nullh
 	  fi; \
 	  "$$root/nullhostcodec$(EXEEXT)" startup-roms --startup-settings startup.cfg > settings.out; \
 	  grep -qx 'host: prepared directly with configured machine and ROMs' settings.out; \
+	  "$$root/nullhostcodec$(EXEEXT)" startup-roms --startup-diagnostics startup.cfg > settings.out; \
+	  grep -F 'host: retained bulk diagnostic:' settings.out > /dev/null; \
+	  grep -F 'host: shutdown diagnostic:' settings.out | grep -F 'teardown.rzx' > /dev/null; \
 	  rm -r startup-roms startup.cfg settings.out; \
 	  for consumer in nullhostlink nullhostsource; do \
 	    "$$root/$$consumer$(EXEEXT)" "$$roms" --runtime-settings > settings.out; \
@@ -585,6 +591,7 @@ check-null-host: unittests/nullhostlink unittests/nullhostsource unittests/nullh
 	    for input in sample.bin descending.bin; do \
 	      "$$program" only48 --poke-finder "$$input" > "$$consumer-poke-finder.out" 2> "$$consumer-poke-finder.err"; \
 	      grep -Fx 'host: Poke Finder matched bank 2 offset 0000; trainer restored RAM' "$$consumer-poke-finder.out" > /dev/null; \
+	      grep -Fx 'host: physical watchpoint hit at 8000' "$$consumer-poke-finder.out" > /dev/null; \
 	    done; rm descending.bin; \
 	    "$$program" only48 --open joystick.szx > "$$consumer-open-joystick.out" 2> "$$consumer-open-joystick.err"; \
 	    cmp expected-open-joystick "$$consumer-open-joystick.out"; \
@@ -646,6 +653,10 @@ check-null-host: unittests/nullhostlink unittests/nullhostsource unittests/nullh
 	      > "$$consumer-tape-roundtrip.out" 2> "$$consumer-tape-roundtrip.err"; \
 	    cmp expected-tape-life "$$consumer-tape-roundtrip.out"; cmp sample.tap tape-roundtrip.tap; \
 	    rm tape-life.tzx tape-roundtrip.tap; \
+	    "$$program" only48 --tape-lifecycle archive.tzx "$$consumer-archive.tzx" \
+	      > "$$consumer-archive.out" 2> "$$consumer-archive.err"; \
+	    grep '^host: archive ' "$$consumer-archive.out" | cmp expected-archive -; \
+	    rm "$$consumer-archive.tzx"; \
 	    "$$program" only48 --filesystem sample.tap > "$$consumer-filesystem.out" 2> "$$consumer-filesystem.err"; \
 	    cmp expected-filesystem "$$consumer-filesystem.out"; \
 	    { printf 'RS-IDE\032\021\000\200\000'; printf '\000%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13; \
@@ -796,7 +807,7 @@ check-host-prepare: unittests/legacyenginelinktest unittests/legacyenginesourcet
 	  printf 'not a directory\n' > blocked; cp "$$rom" 48.rom; \
 	  before=$$(find . -type f -exec cksum {} \;); \
 	  for consumer in legacyenginelinktest legacyenginesourcetest; do \
-	    for mode in success custom missing bad-size error-bytes bad-provenance null-bytes \
+	    for mode in success bulk-success bulk-missing custom missing bad-size error-bytes bad-provenance null-bytes \
 	      joystick-0 joystick-1 joystick-2 joystick-3 joystick-4 joystick-5 joystick-6 joystick-7; do \
 	      "$$root/$$consumer$(EXEEXT)" --host-prepare-test "$$mode" "$$rom"; \
 	    done; \
@@ -959,7 +970,7 @@ $(AUDIO_TEST_BINARIES): $(fuse_OBJECTS) $(fuse_DEPENDENCIES) $(libfuse_la_OBJECT
 	    *) objects="$$objects $$object" ;; esac; \
 	  done; \
 	  interval=$@; interval=$${interval#unittests/fuse-audio-}; \
-	  $(fuse_LINK) $(fuse_OBJECTS) $(FUSE_UI_ADAPTER_OBJECTS) $$objects unittests/audio-cut-$$interval.lo $(libfuse_la_LIBADD) $(FUSE_UI_LIBS) $(FUSE_APP_LIBS) $(LIBS)
+	  $(fuse_LINK) $(fuse_OBJECTS) $(FUSE_UI_ADAPTER_OBJECTS) $$objects unittests/audio-cut-$$interval.lo $(libfuse_la_LIBADD) $(FUSE_UI_LIBS) $(FUSE_APP_LIBS) $(FUSE_CORE_LIBS) $(LIBS)
 
 check-sound-engine-equivalence: fuse$(EXEEXT) $(AUDIO_TEST_BINARIES)
 	python3 $(srcdir)/unittests/audio-frame-equivalence.py \
@@ -1039,7 +1050,7 @@ endif
 unittests_startupunwindtest_SOURCES = unittests/startupunwindtest.c \
                                     $(libfuse_la_SOURCES)
 unittests_startupunwindtest_CPPFLAGS = $(AM_CPPFLAGS) -DFUSE_STARTUP_TEST
-unittests_startupunwindtest_LDADD = $(libfuse_la_LIBADD) $(FUSE_UI_LINK)
+unittests_startupunwindtest_LDADD = $(libfuse_la_LIBADD) $(FUSE_UI_LINK) $(FUSE_CORE_LIBS)
 unittests_startupunwindtest_DEPENDENCIES = $(libfuse_la_DEPENDENCIES) $(FUSE_UI_OBJECTS)
 $(unittests_startupunwindtest_OBJECTS): config.h
 PHONY_TARGETS += check-startup-unwind

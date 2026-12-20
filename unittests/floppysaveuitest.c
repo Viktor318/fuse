@@ -412,7 +412,7 @@ main( int argc, char **argv )
   config = fuse_host_config_alloc();
   assert( !fuse_host_config_set_machine( config, "48" ) );
   assert( !fuse_host_config_set_sound( config, 0 ) );
-  assert( fuse_host_prepare( config, &resources ) == FUSE_INIT_READY );
+  assert( fuse_host_prepare( config, &resources, NULL ) == FUSE_INIT_READY );
   fuse_host_config_free( config );
   assert( fdd_init( &fdd, FDD_SHUGART, &params, 0 ) == FDD_OK );
   assert( !disk_drive_register( &drive ) );

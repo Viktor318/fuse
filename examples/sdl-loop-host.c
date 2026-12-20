@@ -103,7 +103,7 @@ main( int argc, char **argv )
   CHECK( !fuse_host_config_set_machine( config, "48" ) );
   CHECK( !fuse_host_config_set_sound( config, 0 ) );
   CHECK( !fuse_host_config_set_tape_traps( config, 0 ) );
-  CHECK( fuse_host_prepare( config, &resources ) == FUSE_INIT_READY );
+  CHECK( fuse_host_prepare( config, &resources, NULL ) == FUSE_INIT_READY );
   ready = 1;
   CHECK( fuse_host_insert_tape_file( argv[1], &insert ) ==
          FUSE_HOST_OPERATION_OK && !insert );

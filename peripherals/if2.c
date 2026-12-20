@@ -99,6 +99,7 @@ void
 if2_register_startup( void )
 {
   startup_manager_module dependencies[] = {
+    STARTUP_MANAGER_MODULE_IF1,
     STARTUP_MANAGER_MODULE_MEMORY,
     STARTUP_MANAGER_MODULE_SETUID,
   };
@@ -333,6 +334,56 @@ if2_unittest( void )
   settings_current.interface2 = saved_interface2;
   machine_current->ram.romcs = 0;
   machine_current->memory_map();
+
+  /* Regression test for bug #405: with both IF1 and IF2 enabled, IF2's
+     ROMCS assertion must survive the IF1 reset. */
+  {
+    int saved_interface1 = settings_current.interface1;
+    char *saved_rom_interface_1 = settings_current.rom_interface_1;
+    char *saved_if2_file = settings_current.if2_file;
+    static char if1_filename[] = "if1-test.rom";
+    static char if2_filename[] = "if2-test.rom";
+    libspectrum_byte *if1_buffer = libspectrum_new( libspectrum_byte, 0x2000 );
+    libspectrum_byte *if2_buffer = libspectrum_new( libspectrum_byte, 0x4000 );
+
+    memset( if1_buffer, 0x5a, 0x2000 );
+    memset( if2_buffer, 0xa5, 0x4000 );
+
+    if( utils_write_file( if1_filename, if1_buffer, 0x2000 ) ||
+        utils_write_file( if2_filename, if2_buffer, 0x4000 ) ) {
+      fprintf( stderr, "Couldn't write Interface 1/2 unit test ROM files\n" );
+      r++;
+    } else {
+      settings_current.interface1 = 1;
+      settings_current.interface2 = 1;
+      settings_current.rom_interface_1 = if1_filename;
+      settings_current.if2_file = if2_filename;
+      if2_active = 0;
+
+      if( machine_reset( 0 ) ) r++;
+
+      if( periph_is_active( PERIPH_TYPE_INTERFACE1 ) &&
+          periph_is_active( PERIPH_TYPE_INTERFACE2 ) &&
+          ( !machine_current->ram.romcs ||
+            readbyte_internal( 0x0000 ) != 0xa5 ) ) {
+        fprintf( stderr, "Interface 2 cartridge was overridden by Interface 1 reset\n" );
+        r++;
+      }
+    }
+
+    settings_current.interface1 = saved_interface1;
+    settings_current.interface2 = saved_interface2;
+    settings_current.rom_interface_1 = saved_rom_interface_1;
+    settings_current.if2_file = saved_if2_file;
+    if2_active = 0;
+    machine_current->ram.romcs = 0;
+    machine_current->memory_map();
+
+    remove( if1_filename );
+    remove( if2_filename );
+    libspectrum_free( if1_buffer );
+    libspectrum_free( if2_buffer );
+  }
 
   r += unittests_paging_test_48( 2 );
 

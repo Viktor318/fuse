@@ -51,6 +51,12 @@ v1.10.0-hu.1-ig: 1.10.0). Magának a Fuse-nak a változásai a
   ZX Printer nem válaszol a közös portokon (ahogy eddig a +D mellett); a
   nyomtató kimeneti fájljának változása azonnal érvényes; a kézikönyvben
   szerepel a `--disciple-inhibit` kapcsoló.
+- Az upstream `master`-ből: a gép újraindítása nem kapcsolja ki és be a
+  DivMMC/ZXMMC SD-kártyáját, ahogy a valódi interfész sem (újraindítás
+  után az esxDOS néha „ESXDOS error #06”-ot adott); pillanatkép
+  betöltésekor a kártya alaphelyzetbe áll. Az Interface 1 és az
+  Interface 2 együttes használatakor az Interface 2 cartridge ROM-ja
+  újraindítás után is megmarad.
 
 ## v1.10.1-hu.4 – 2026-11-17
 

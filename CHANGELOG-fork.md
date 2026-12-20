@@ -49,6 +49,11 @@ The changes of Fuse itself are in [ChangeLog](ChangeLog).
   Printer doesn't answer on the ports they share (as with the +D before);
   a changed printer output file takes effect at once; the manual
   documents `--disciple-inhibit`.
+- From upstream `master`: a machine reset no longer power-cycles the SD
+  card of the DivMMC/ZXMMC, as on the real interface (after a reset
+  esxDOS sometimes gave "ESXDOS error #06"); loading a snapshot restarts
+  the card. With Interface 1 and Interface 2 together, the Interface 2
+  cartridge ROM survives a reset.
 
 ## v1.10.1-hu.4 – 2026-11-17
 

@@ -160,9 +160,13 @@ check_rzx_open( int embedded )
   assert( fuse_run_tstates( 100 ) == FUSE_RUN_NEEDS_DECISION );
   result = fuse_host_answer_snapshot_joystick( request.id, NULL, &request );
   assert( result == OK && !request.id && rzx_playback && z80.pc.w == 0x8123 );
+  fuse_rzx_state state;
+  assert( fuse_host_copy_rzx_state( &state ) == OK && state.mode == FUSE_RZX_PLAYBACK );
+  assert( !state.competition && !state.can_insert_snapshot && !state.can_rollback );
   for( i = 0; i < 16 && rzx_playback; i++ )
     assert( fuse_run_frame() == FUSE_RUN_COMPLETED );
   assert( !rzx_playback && !null_ui_confirm_joystick_calls );
+  assert( fuse_host_copy_rzx_state( &state ) == OK && state.mode == FUSE_RZX_IDLE );
 }
 
 void
@@ -221,6 +225,10 @@ void
 check_rzx_recording_operations( void )
 {
   fuse_open_request request;
+  fuse_rzx_state state;
+  assert( fuse_host_copy_rzx_state( NULL ) == FUSE_HOST_OPERATION_INVALID_ARGUMENT );
+  assert( fuse_host_copy_rzx_state( &state ) == OK && state.mode == FUSE_RZX_IDLE );
+  assert( !state.can_insert_snapshot && !state.can_rollback );
   assert( fuse_host_insert_rzx_snapshot() == FUSE_HOST_OPERATION_MEDIA_ERROR );
   assert( fuse_host_start_rzx_recording( "host.rzx",
                                          2 ) ==
@@ -238,6 +246,7 @@ check_rzx_recording_operations( void )
   assert( fuse_run_frame() == FUSE_RUN_COMPLETED );
   assert( fuse_host_stop_rzx() == OK && !rzx_recording );
   assert( fuse_host_finalise_rzx( "host.rzx" ) == OK );
+  assert( fuse_host_copy_rzx_state( &state ) == OK && state.mode == FUSE_RZX_IDLE );
   assert( fuse_host_play_rzx( "host.rzx",
                               &request ) == OK && !request.id && rzx_playback );
   assert( fuse_host_stop_rzx() == OK && !rzx_playback );
@@ -247,18 +256,39 @@ check_rzx_recording_operations( void )
   assert( fuse_run_frame() == FUSE_RUN_COMPLETED );
   assert( fuse_host_stop_rzx() == FUSE_HOST_OPERATION_MEDIA_ERROR &&
           !rzx_recording );
+  assert( fuse_host_copy_rzx_state( &state ) == OK && state.mode == FUSE_RZX_IDLE );
+  assert( fuse_host_save_snapshot_file( "stop.szx" ) == OK );
+  assert( fuse_host_start_rzx_recording( "stop.rzx", 1 ) == OK );
+  assert( fuse_host_open_file( "stop.szx", &request ) == OK );
+  assert( fuse_host_copy_rzx_state( &state ) == OK && state.mode == FUSE_RZX_IDLE );
+  assert( !remove( "stop.szx" ) && !remove( "stop.rzx" ) );
+  settings_current.competition_mode = 1;
+  assert( fuse_host_start_rzx_recording( "competition.rzx", 1 ) == OK );
+  assert( fuse_host_copy_rzx_state( &state ) == OK && state.competition && !state.can_rollback );
+  assert( fuse_host_set_paused( 1 ) == OK );
+  assert( fuse_host_copy_rzx_state( &state ) == OK && state.mode == FUSE_RZX_IDLE && !state.competition );
+  assert( fuse_host_set_paused( 0 ) == OK && !remove( "competition.rzx" ) );
 }
 
 void
 check_rzx_rollback( void )
 {
   fuse_open_request request;
-  size_t *frames, count;
+  uint64_t generation;
   const fuse_host_joystick slot = FUSE_HOST_JOYSTICK_2;
 
   settings_current.joystick_2_output = JOYSTICK_TYPE_SINCLAIR_1;
   z80.pc.w = 0x8123;
+  fuse_rzx_state state;
+  fuse_rzx_rollback_list *list, *blocked_list;
+  assert( fuse_host_copy_rzx_rollback_list( &list ) == FUSE_HOST_OPERATION_MEDIA_ERROR && !list );
+  fuse_rzx_rollback_list_free( list );
   assert( fuse_host_start_rzx_recording( "rollback.rzx", 1 ) == OK );
+  assert( fuse_host_copy_rzx_state( &state ) == OK && state.mode == FUSE_RZX_RECORDING );
+  assert( state.can_insert_snapshot && state.can_rollback && !state.competition );
+  assert( fuse_host_copy_rzx_rollback_list( &list ) == OK && list->count == 1 );
+  generation = list->generation;
+  fuse_rzx_rollback_list_free( list );
   assert( fuse_run_frame() == FUSE_RUN_COMPLETED );
   z80.pc.w = 0x8234;
   assert( fuse_host_insert_rzx_snapshot() == OK );
@@ -266,15 +296,27 @@ check_rzx_rollback( void )
   z80.pc.w = 0x8345;
   assert( fuse_host_insert_rzx_snapshot() == OK );
   assert( fuse_run_frame() == FUSE_RUN_COMPLETED );
-  assert( fuse_host_copy_rzx_rollback_points( &frames, &count ) == OK );
-  assert( count == 3 && frames[0] == 0 && frames[1] == 1 && frames[2] == 2 );
-  assert( fuse_host_rollback_rzx_to( count, &request ) ==
+  assert( fuse_host_copy_rzx_rollback_list( &list ) == OK );
+  assert( list->generation != generation );
+  assert( fuse_host_select_rzx_rollback_point( generation, 0, &request ) ==
+          FUSE_HOST_OPERATION_STALE && !request.id );
+  assert( list->count == 3 && list->frames[0] == 0 && list->frames[1] == 1 && list->frames[2] == 2 );
+  assert( fuse_host_select_rzx_rollback_point( list->generation, list->count, &request ) ==
           FUSE_HOST_OPERATION_INVALID_ARGUMENT && !request.id );
   assert( fuse_host_rollback_rzx( &request ) == OK && z80.pc.w == 0x8345 );
   settings_current.joystick_2_output = JOYSTICK_TYPE_NONE;
-  assert( fuse_host_rollback_rzx_to( 1,
-                                     &request ) ==
+  assert( fuse_host_select_rzx_rollback_point( list->generation, 1, &request ) ==
+          FUSE_HOST_OPERATION_STALE );
+  assert( fuse_host_copy_rzx_state( &state ) == OK && state.can_rollback );
+  fuse_rzx_rollback_list_free( list );
+  assert( fuse_host_copy_rzx_rollback_list( &list ) == OK );
+  assert( fuse_host_select_rzx_rollback_point( list->generation, 1, &request ) ==
           FUSE_HOST_OPERATION_NEEDS_DECISION );
+  assert( fuse_host_copy_rzx_state( &state ) == OK && !state.can_rollback && !state.can_insert_snapshot );
+  fuse_open_request blocked;
+  assert( fuse_host_copy_rzx_rollback_list( &blocked_list ) == FUSE_HOST_OPERATION_BUSY && !blocked_list );
+  assert( fuse_host_select_rzx_rollback_point( list->generation, 1, &blocked ) ==
+          FUSE_HOST_OPERATION_BUSY );
   assert( request.question == FUSE_OPEN_MAP_JOYSTICK );
   assert( rzx_recording && z80.pc.w == 0x8345 );
   assert( fuse_run_frame() == FUSE_RUN_NEEDS_DECISION );
@@ -282,14 +324,35 @@ check_rzx_rollback( void )
   assert( fuse_host_answer_snapshot_joystick( request.id, &slot,
                                               &request ) == OK );
   assert( !request.id && z80.pc.w == 0x8234 && rzx_recording );
-  assert( frames[2] == 2 ); /* Independent of the truncated recording. */
-  libspectrum_free( frames );
-  assert( fuse_host_copy_rzx_rollback_points( &frames, &count ) == OK );
-  assert( count == 2 && frames[1] == 1 );
-  libspectrum_free( frames );
+  assert( list->frames[2] == 2 ); /* Independent of the truncated recording. */
+  fuse_rzx_rollback_list_free( list );
+  assert( fuse_host_copy_rzx_rollback_list( &list ) == OK );
+  assert( list->count == 2 && list->frames[1] == 1 );
+  generation = list->generation;
+  fuse_rzx_rollback_list_free( list );
   assert( fuse_run_frame() == FUSE_RUN_COMPLETED );
   assert( fuse_host_stop_rzx() == OK && !rzx_recording );
   assert( !remove( "rollback.rzx" ) && !null_ui_confirm_joystick_calls );
+  assert( fuse_host_select_rzx_rollback_point( generation, 0, &request ) ==
+          FUSE_HOST_OPERATION_STALE );
+  assert( fuse_host_start_rzx_recording( "empty.rzx", 0 ) == OK );
+  assert( fuse_host_select_rzx_rollback_point( generation, 0, &request ) ==
+          FUSE_HOST_OPERATION_STALE );
+  assert( fuse_host_copy_rzx_state( &state ) == OK && !state.can_rollback && state.can_insert_snapshot );
+  assert( fuse_host_copy_rzx_rollback_list( &list ) == OK );
+  assert( !list->frames && !list->count );
+  generation = list->generation;
+  fuse_rzx_rollback_list_free( list );
+  assert( fuse_host_reset( FUSE_HOST_RESET_SOFT ) == OK );
+  assert( fuse_host_copy_rzx_state( &state ) == OK && state.mode == FUSE_RZX_RECORDING );
+  assert( fuse_host_copy_rzx_rollback_list( &list ) == OK && list->generation == generation );
+  settings_current.rzx_autosaves = 1;
+  for( int i = 0; i < 251; i++ ) assert( fuse_run_frame() == FUSE_RUN_COMPLETED );
+  assert( fuse_host_copy_rzx_state( &state ) == OK && state.can_rollback );
+  assert( fuse_host_select_rzx_rollback_point( list->generation, 0, &request ) ==
+          FUSE_HOST_OPERATION_STALE && !request.id );
+  fuse_rzx_rollback_list_free( list );
+  assert( fuse_host_stop_rzx() == OK && !remove( "empty.rzx" ) );
 }
 
 void

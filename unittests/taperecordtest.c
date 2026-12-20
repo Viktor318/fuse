@@ -145,7 +145,7 @@ main( void )
   assert( !fuse_host_config_set_machine( config, "48" ) );
   assert( !fuse_host_config_set_sound( config, 0 ) );
   assert( !fuse_host_config_set_tape_traps( config, 0 ) );
-  assert( fuse_host_prepare( config, &resources ) == FUSE_INIT_READY );
+  assert( fuse_host_prepare( config, &resources, NULL ) == FUSE_INIT_READY );
   fuse_host_config_free( config );
   assert( !fuse_emulation_pause() && !fuse_emulation_pause() );
   for( host = 0; host <= 1; host++ ) {

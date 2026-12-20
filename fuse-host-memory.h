@@ -48,6 +48,15 @@ fuse_host_operation_result fuse_host_copy_poke_matches(
   fuse_poke_match **matches,
   size_t *count );
 
+/* Install an unconditional permanent physical RAM write watchpoint without
+   stopping execution. The address must be in the current Poke Finder's
+   writable search range. A match is a value, not a search or machine ID. */
+fuse_host_operation_result fuse_host_add_poke_watchpoint( fuse_poke_match match );
+
+/* Invalidate the full emulated display for normal frontend presentation.
+   Does not run a frame, pump events or change pause ownership. */
+fuse_host_operation_result fuse_host_invalidate_display( void );
+
 /* Legacy custom POK addressing: banks 0–7, or 8 for mapped RAM. Value 256
    asks for a byte at activation. Creating a trainer does not write memory. */
 fuse_host_operation_result fuse_host_add_custom_pok_trainer(

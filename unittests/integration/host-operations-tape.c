@@ -87,6 +87,13 @@ void
 check_tape_info( void )
 {
   const unsigned char bytes[] = { 2, 0, 0xff, 0xff, 2, 0, 0, 0 };
+  static const unsigned char tzx[] = {
+    'Z','X','T','a','p','e','!',0x1a,1,20,
+    0x10,0,0,2,0,0xff,0xff,
+    0x32,10,0,3, 0,1,'A', 0xfe,1,'B', 0,1,'C',
+    0x32,6,0,1, 0xff,3,'D','\r','E'
+  };
+  fuse_tape_catalog *catalog;
   fuse_tape_info *a, *b, *empty;
   libspectrum_tape_block *comment, *bad, *current, *active;
   libspectrum_tape_iterator iterator;
@@ -98,6 +105,26 @@ check_tape_info( void )
   size_t i;
   assert( fuse_host_copy_tape_info( NULL ) == FUSE_HOST_OPERATION_INVALID_ARGUMENT );
   fuse_tape_info_free( NULL );
+  fuse_tape_catalog_free( NULL );
+  assert( fuse_host_copy_tape_catalog( NULL ) == FUSE_HOST_OPERATION_INVALID_ARGUMENT );
+  assert( fuse_host_copy_tape_catalog( &catalog ) == OK );
+  assert( !catalog->block_count && !catalog->blocks );
+  fuse_tape_catalog_free( catalog );
+  assert( !utils_write_file( "archive.tzx", tzx, sizeof( tzx ) ) );
+  assert( insert_tape_without_decision( "archive.tzx" ) == OK );
+  assert( fuse_host_copy_tape_catalog( &catalog ) == OK );
+  assert( catalog->block_count == 3 && catalog->blocks[0].type == LIBSPECTRUM_TAPE_BLOCK_ROM );
+  assert( !catalog->blocks[0].entries && !catalog->blocks[0].entry_count );
+  assert( catalog->blocks[1].type == LIBSPECTRUM_TAPE_BLOCK_ARCHIVE_INFO );
+  assert( catalog->blocks[1].entry_count == 3 && catalog->blocks[2].entry_count == 1 );
+  fuse_tape_archive_entry *entries = catalog->blocks[1].entries;
+  assert( entries[0].id == 0 && !strcmp( entries[0].text, "A" ) );
+  assert( entries[1].id == 0xfe && !strcmp( entries[1].text, "B" ) );
+  assert( entries[2].id == 0 && !strcmp( entries[2].text, "C" ) );
+  assert( !strcmp( catalog->blocks[2].entries[0].text, "D\nE" ) );
+  assert( fuse_host_select_tape_block( 0 ) == OK );
+  retained_catalog = catalog;
+  assert( eject_tape_discarding_changes() == OK && !remove( "archive.tzx" ) );
   assert( fuse_host_copy_tape_info( &empty ) == OK );
   assert( !empty->present && !empty->playing && !empty->recording && !empty->modified );
   assert( empty->current_block == -1 && !empty->block_count && !empty->blocks );
@@ -125,6 +152,10 @@ check_tape_info( void )
   assert( fuse_run_tstates( 4000 ) == FUSE_RUN_COMPLETED );
   active = libspectrum_tape_current_block( tape ); clock = tstates; edges = deck_edges();
   assert( !fuse_emulation_pause() && !fuse_emulation_pause() );
+  assert( fuse_host_copy_tape_catalog( &catalog ) == OK && catalog->block_count == 4 );
+  assert( retained_catalog->block_count == 3 &&
+          !strcmp( retained_catalog->blocks[1].entries[1].text, "B" ) );
+  fuse_tape_catalog_free( catalog );
   assert( fuse_host_copy_tape_info( &a ) == OK && fuse_host_copy_tape_info( &b ) == OK );
   assert( a != b && a->blocks != b->blocks && a->block_count == 4 && b->block_count == 4 );
   assert( a->present && a->playing && !a->recording && a->modified && a->current_block == 1 );
@@ -179,6 +210,9 @@ check_tape_info( void )
   assert( !remove( "info.tap" ) );
   settings_current.competition_mode = 1;
   assert( !rzx_start_recording( "info.rzx", 0 ) && rzx_recording );
+  fuse_rzx_state state;
+  assert( fuse_host_copy_rzx_state( &state ) == OK && state.competition );
+  assert( state.can_insert_snapshot && !state.can_rollback );
   assert( fuse_host_copy_tape_info( &b ) == OK && rzx_recording );
   assert( !b->present && !b->playing && !b->recording && b->current_block == -1 );
   fuse_tape_info_free( b );
@@ -731,6 +765,9 @@ check_trap_recording( void )
      remain usable to finalize the already-active recorder. */
   settings_current.tape_traps = 0;
   assert( fuse_host_start_tape_recording() == OK && tape_recording );
+  fuse_tape_catalog *catalog;
+  assert( fuse_host_copy_tape_catalog( &catalog ) == OK && tape_recording );
+  fuse_tape_catalog_free( catalog );
   tstates += 13; settings_current.tape_traps = 1;
   assert( fuse_host_start_tape_recording() == FUSE_HOST_OPERATION_MEDIA_ERROR );
   assert( tape_recording && settings_current.tape_traps );

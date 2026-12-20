@@ -162,7 +162,8 @@ static void
 divmmc_reset( int hard_reset )
 {
   divxxx_reset( divmmc_state, hard_reset );
-  xxxmmc_reset( mmc_state );
+  if( hard_reset ) /* only reset SD/MMC card on powercycle */
+    xxxmmc_reset( mmc_state );
 }
 
 int
@@ -244,6 +245,10 @@ static void
 divmmc_from_snapshot( libspectrum_snap *snap )
 {
   size_t i;
+
+  /* A snapshot restores the whole machine image but contains no MMC
+     protocol state; restart the card from its power-on (idle) state. */
+  xxxmmc_reset( mmc_state );
 
   if( !libspectrum_snap_divmmc_active( snap ) ) return;
 

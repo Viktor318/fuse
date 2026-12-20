@@ -78,13 +78,24 @@ typedef void (*fuse_host_diagnostic_fn)( void *context,
                                          fuse_diagnostic_level level,
                                          const char *message );
 
-/* Optional notification on the owner thread, from prepare through teardown.
-   Copy the message to retain it. Do not block, pump the UI or reenter Fuse.
-   Context is borrowed through teardown. NULL disables the callback; host
-   sessions still log to stderr without invoking the linked UI handler. */
-int fuse_host_config_set_diagnostics( fuse_host_config *config,
-                                      fuse_host_diagnostic_fn notify,
-                                      void *context );
+typedef void (*fuse_host_machine_reset_fn)( void *context,
+                                           libspectrum_dword processor_speed,
+                                           libspectrum_dword tstates_per_frame );
+
+/* Both prepare entries copy this optional table after validation. NULL table
+   or function disables notification. Keep functions and borrowed contexts valid
+   through shutdown or failed preparation cleanup. Owner thread only: do not
+   block, pump events or reenter Fuse. Copy diagnostic messages to retain them.
+   Machine reset supplies nominal timing after each successful reset, including
+   startup and same-model resets. The enclosing call may still fail. Record the
+   values here; refresh observations and scheduling only after returning to the
+   host, before the next execution turn. */
+typedef struct fuse_host_callbacks {
+  fuse_host_diagnostic_fn diagnostic;
+  void *diagnostic_context;
+  fuse_host_machine_reset_fn machine_reset;
+  void *machine_reset_context;
+} fuse_host_callbacks;
 
 /* A synchronous ROM result, not a filesystem path. Provider context remains
    borrowed through shutdown, including failed-startup cleanup. On every acquire,
@@ -109,7 +120,8 @@ typedef struct fuse_host_resources {
 } fuse_host_resources;
 
 fuse_init_result fuse_host_prepare( const fuse_host_config *config,
-                                    const fuse_host_resources *resources );
+                                    const fuse_host_resources *resources,
+                                    const fuse_host_callbacks *callbacks );
 
 /* Synchronous value operations, serialized between execution turns (also while
    paused). They do not advance emulated time; NMI is queued for normal dispatch.
@@ -131,6 +143,27 @@ typedef enum fuse_host_operation_result {
   FUSE_HOST_OPERATION_READY_TO_SHUT_DOWN,
   FUSE_HOST_OPERATION_NEEDS_RESET
 } fuse_host_operation_result;
+
+typedef struct fuse_host_machine_info {
+  char *id, *name;
+  libspectrum_machine machine;
+  int capabilities;
+  libspectrum_dword processor_speed, tstates_per_frame;
+} fuse_host_machine_info;
+
+typedef struct fuse_host_machine_list {
+  size_t count;
+  fuse_host_machine_info *machines;
+} fuse_host_machine_list;
+
+/* Owner-thread observations between turns after READY. Independent copies,
+   including strings, valid through subsequent operations and after shutdown.
+   Free the whole list (registration order), not individual entries. On error
+   a supplied output is set to NULL. Both free functions accept NULL. */
+fuse_host_operation_result fuse_host_copy_machine_info( fuse_host_machine_info **info );
+void fuse_host_machine_info_free( fuse_host_machine_info *info );
+fuse_host_operation_result fuse_host_copy_machine_list( fuse_host_machine_list **list );
+void fuse_host_machine_list_free( fuse_host_machine_list *list );
 
 /* Nonzero, single-use decision IDs are shared across media operations. */
 typedef uint64_t fuse_media_decision_id;

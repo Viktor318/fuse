@@ -5347,6 +5347,138 @@ printer_connection_test( void )
   return r;
 }
 
+/* ZX-BUS arbitration: on a machine with a ZX-BUS the first ZX-BUS device
+   to match a port claims the transfer and suppresses all other responses,
+   including motherboard devices; elsewhere every match responds and reads
+   merge in registration order as before. */
+
+#define PERIPH_TYPE_TEST_SYSTEM ( (periph_type)0x7000 )
+#define PERIPH_TYPE_TEST_ZXBUS  ( (periph_type)0x7001 )
+
+static int test_system_reads, test_system_writes;
+static int test_zxbus_reads, test_zxbus_writes;
+
+static libspectrum_byte
+test_system_port_read( libspectrum_word port GCC_UNUSED,
+                       libspectrum_byte *attached )
+{
+  test_system_reads++;
+  *attached = 0xff;
+  return 0x0f;
+}
+
+static void
+test_system_port_write( libspectrum_word port GCC_UNUSED,
+                        libspectrum_byte data GCC_UNUSED )
+{
+  test_system_writes++;
+}
+
+static libspectrum_byte
+test_zxbus_port_read( libspectrum_word port GCC_UNUSED,
+                      libspectrum_byte *attached )
+{
+  test_zxbus_reads++;
+  *attached = 0xff;
+  return 0xf0;
+}
+
+static void
+test_zxbus_port_write( libspectrum_word port GCC_UNUSED,
+                       libspectrum_byte data GCC_UNUSED )
+{
+  test_zxbus_writes++;
+}
+
+/* Matches every even port, including the shared test port 0xffd0 */
+static const periph_port_t test_system_ports[] = {
+  { 0x0001, 0x0000, test_system_port_read, test_system_port_write },
+  { 0, 0, NULL, NULL }
+};
+
+/* Matches only the shared test port in the low byte */
+static const periph_port_t test_zxbus_ports[] = {
+  { 0x00ff, 0x00d0, test_zxbus_port_read, test_zxbus_port_write },
+  { 0, 0, NULL, NULL }
+};
+
+static const periph_t test_system_periph = {
+  /* .option = */ NULL,
+  /* .ports = */ test_system_ports,
+  /* .hard_reset = */ 0,
+  /* .activate = */ NULL,
+  /* .bus = */ PERIPH_BUS_SYSTEM,
+};
+
+static const periph_t test_zxbus_periph = {
+  /* .option = */ NULL,
+  /* .ports = */ test_zxbus_ports,
+  /* .hard_reset = */ 0,
+  /* .activate = */ NULL,
+  /* .bus = */ PERIPH_BUS_ZXBUS,
+};
+
+static int
+zxbus_claim_test( void )
+{
+  libspectrum_machine saved = machine_current->machine;
+  int capabilities;
+  int r = 0;
+
+  if( machine_select( LIBSPECTRUM_MACHINE_48 ) ) return 1;
+  /* Start from an empty port list; the real peripherals are restored by
+     the machine selection at the end */
+  periph_clear();
+
+  periph_register( PERIPH_TYPE_TEST_SYSTEM, &test_system_periph );
+  periph_register( PERIPH_TYPE_TEST_ZXBUS, &test_zxbus_periph );
+  capabilities = machine_current->capabilities;
+
+  /* Without a ZX-BUS: every matching device responds and the response
+     registered first (the system device) wins the merged read */
+  machine_current->capabilities &= ~LIBSPECTRUM_MACHINE_CAPABILITY_ZXBUS;
+  periph_activate_type( PERIPH_TYPE_TEST_SYSTEM, 1 );
+  periph_activate_type( PERIPH_TYPE_TEST_ZXBUS, 1 );
+
+  test_system_reads = test_zxbus_reads = 0;
+  if( readport_internal( 0xffd0 ) != 0x0f ) r++;
+  if( test_system_reads != 1 || test_zxbus_reads != 1 ) r++;
+
+  test_system_writes = test_zxbus_writes = 0;
+  writeport_internal( 0xffd0, 0x5a );
+  if( test_system_writes != 1 || test_zxbus_writes != 1 ) r++;
+
+  periph_activate_type( PERIPH_TYPE_TEST_SYSTEM, 0 );
+  periph_activate_type( PERIPH_TYPE_TEST_ZXBUS, 0 );
+
+  /* With a ZX-BUS: the card sits ahead of the motherboard and its claim
+     suppresses every other response to the same transfer */
+  machine_current->capabilities |= LIBSPECTRUM_MACHINE_CAPABILITY_ZXBUS;
+  periph_activate_type( PERIPH_TYPE_TEST_ZXBUS, 1 );
+  periph_activate_type( PERIPH_TYPE_TEST_SYSTEM, 1 );
+
+  test_system_reads = test_zxbus_reads = 0;
+  if( readport_internal( 0xffd0 ) != 0xf0 ) r++;
+  if( test_system_reads != 0 || test_zxbus_reads != 1 ) r++;
+
+  test_system_writes = test_zxbus_writes = 0;
+  writeport_internal( 0xffd0, 0xa5 );
+  if( test_system_writes != 0 || test_zxbus_writes != 1 ) r++;
+
+  /* A port the card does not claim still reaches the system devices */
+  test_system_reads = test_zxbus_reads = 0;
+  if( readport_internal( 0xfffe ) != 0x0f ) r++;
+  if( test_system_reads != 1 || test_zxbus_reads != 0 ) r++;
+
+  machine_current->capabilities = capabilities;
+  periph_clear();
+
+  if( machine_select( saved ) ) r++;
+
+  if( r ) printf( "zxbus_claim_test failed\n" );
+  return r;
+}
+
 int
 unittests_run( void )
 {
@@ -5375,6 +5507,7 @@ unittests_run( void )
   r += ay_render_grid_continuity_test();
   r += ay_tail_write_survives_frame_boundary_test();
   r += floating_bus_merge_test();
+  r += zxbus_claim_test();
   r += retained_bus_test();
   r += floatingbus_differential_unittest();
   /* Fixture workflows run separately through check-floatingbus-host, where

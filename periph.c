@@ -61,6 +61,8 @@ static GHashTable *peripherals = NULL;
 typedef struct periph_port_private_t {
   /* The peripheral this came from */
   periph_type type;
+  /* The expansion bus this response came in on */
+  periph_bus bus;
   /* The port response */
   periph_port_t port;
 } periph_port_private_t;
@@ -72,18 +74,38 @@ static GSList *ports = NULL;
 static const char * const page_event_string = "page",
   * const unpage_event_string = "unpage";
 
+/* Does the currently selected machine have a ZX-BUS? */
+static int
+zxbus_present( void )
+{
+  return machine_current &&
+    ( machine_current->capabilities &
+      LIBSPECTRUM_MACHINE_CAPABILITY_ZXBUS ) != 0;
+}
+
 /* Place one port response in the list of currently active ones */
 static void
-port_register( periph_type type, const periph_port_t *port )
+port_register( periph_type type, const periph_port_t *port, periph_bus bus )
 {
   periph_port_private_t *private;
 
   private = libspectrum_new( periph_port_private_t, 1 );
 
   private->type = type;
+  private->bus = bus;
   private->port = *port;
 
-  ports = g_slist_append( ports, private );
+  /* On machines with a ZX-BUS the IORQ daisy is routed through the bus,
+     so a card's response must be considered before the motherboard's own
+     devices; see read_peripheral() and write_peripheral() for the claim
+     handling. Elsewhere, and for non-ZX-BUS peripherals, registration
+     order is preserved. Slot order between several ZX-BUS devices is not
+     modelled yet: with more than one card, the last one activated claims
+     first. */
+  if( bus == PERIPH_BUS_ZXBUS && zxbus_present() )
+    ports = g_slist_prepend( ports, private );
+  else
+    ports = g_slist_append( ports, private );
 }
 
 /* Register a peripheral with the system */
@@ -135,7 +157,7 @@ periph_activate_type( periph_type type, int active )
     if( private->periph->activate )
       private->periph->activate();
     for( ptr = private->periph->ports; ptr && ptr->mask != 0; ptr++ )
-      port_register( type, ptr );
+      port_register( type, ptr, private->periph->bus );
   } else {
     GSList *found;
     while( ( found = g_slist_find_custom( ports, GINT_TO_POINTER( type ), find_by_type ) ) != NULL )
@@ -268,6 +290,10 @@ struct peripheral_data_t {
 
   libspectrum_byte attached;
   libspectrum_byte value;
+
+  /* Set once a ZX-BUS device has claimed the transfer; later responses
+     are suppressed as the real daisy chain would. */
+  int stop;
 };
 
 /* Read a byte from a port, taking the appropriate time */
@@ -302,12 +328,14 @@ read_peripheral( gpointer data, gpointer user_data )
 
   periph_port_t *port = &( private->port );
 
-  if( port->read &&
+  if( port->read && !callback_info->stop &&
       ( ( callback_info->port & port->mask ) == port->value ) ) {
     last_attached = callback_info->attached;
     callback_info->value &= (   port->read( callback_info->port,
 					    &( callback_info->attached ) )
 			      | last_attached );
+    if( private->bus == PERIPH_BUS_ZXBUS && zxbus_present() )
+      callback_info->stop = 1;
   }
 }
 
@@ -348,6 +376,7 @@ readport_internal( libspectrum_word port )
   callback_info.port = port;
   callback_info.attached = 0x00;
   callback_info.value = 0xff;
+  callback_info.stop = 0;
 
   g_slist_foreach( ports, read_peripheral, &callback_info );
 
@@ -391,9 +420,12 @@ write_peripheral( gpointer data, gpointer user_data )
 
   periph_port_t *port = &( private->port );
   
-  if( port->write &&
-      ( ( callback_info->port & port->mask ) == port->value ) )
+  if( port->write && !callback_info->stop &&
+      ( ( callback_info->port & port->mask ) == port->value ) ) {
     port->write( callback_info->port, callback_info->value );
+    if( private->bus == PERIPH_BUS_ZXBUS && zxbus_present() )
+      callback_info->stop = 1;
+  }
 }
 
 /* Write a byte to a port, taking no time */
@@ -408,6 +440,7 @@ writeport_internal( libspectrum_word port, libspectrum_byte b )
 
   callback_info.port = port;
   callback_info.value = b;
+  callback_info.stop = 0;
   
   g_slist_foreach( ports, write_peripheral, &callback_info );
 }

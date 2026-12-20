@@ -40,6 +40,21 @@ typedef enum periph_present {
   PERIPH_PRESENT_ALWAYS,	/* Always present */
 } periph_present;
 
+/* Which expansion bus a peripheral is attached to.
+
+   On machines with a ZX-BUS (LIBSPECTRUM_MACHINE_CAPABILITY_ZXBUS) the
+   IORQ signal is routed through the bus and the first card to claim a
+   port suppresses all further port responses, including the
+   motherboard's own devices. Without such a bus every matching
+   peripheral responds and reads merge as usual. */
+typedef enum periph_bus {
+  PERIPH_BUS_SYSTEM = 0,        /* Normal decode applies; this is also the
+                                   zero-filled default for peripheral
+                                   definitions which do not set the field */
+  PERIPH_BUS_ZXBUS              /* ZX-BUS/Nemo bus slot: on ZX-BUS machines
+                                   the first match claims the port */
+} periph_bus;
+
 typedef libspectrum_byte (*periph_port_read_function)( libspectrum_word port,
 						       libspectrum_byte *attached );
 typedef void (*periph_port_write_function)( libspectrum_word port,
@@ -70,6 +85,9 @@ typedef struct periph_t {
   int hard_reset;
   /* Function to be called when the peripheral is activated */
   periph_activate_function activate;
+  /* The expansion bus this peripheral is attached to; omitted entries
+     default to PERIPH_BUS_SYSTEM */
+  periph_bus bus;
 } periph_t;
 
 /* Register a peripheral with the system */

@@ -95,6 +95,7 @@ scorpion_reset( int hard_reset, libspectrum_snap *snap )
 
   periph_clear();
   machines_periph_pentagon();
+  machines_periph_zxbus();
 
   /* +3-style memory paging */
   periph_set_present( PERIPH_TYPE_128_MEMORY, PERIPH_PRESENT_NEVER );

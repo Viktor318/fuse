@@ -1416,6 +1416,89 @@ snapshot_copy_from_releases_joystick_test( void )
 }
 
 static int
+nemoide_snapshot_test( void )
+{
+  static const libspectrum_machine machines[] = {
+    LIBSPECTRUM_MACHINE_SCORP, LIBSPECTRUM_MACHINE_PENT1024
+  };
+  libspectrum_machine old_machine = machine_current->machine;
+  int old_option = settings_current.nemoide_active;
+  char **rom_options[] = {
+    &settings_current.rom_scorpion_0, &settings_current.rom_scorpion_1,
+    &settings_current.rom_scorpion_2, &settings_current.rom_scorpion_3,
+    &settings_current.rom_pentagon1024_0, &settings_current.rom_pentagon1024_1,
+    &settings_current.rom_pentagon1024_2, &settings_current.rom_pentagon1024_3
+  };
+  char *old_roms[ ARRAY_SIZE( rom_options ) ];
+  libspectrum_snap *active = NULL, *inactive = NULL;
+  size_t i;
+  int r = 0;
+
+  /* These tests do not execute ROM code; use a distributed ROM fixture. */
+  for( i = 0; i < ARRAY_SIZE( rom_options ); i++ ) {
+    old_roms[i] = *rom_options[i];
+    *rom_options[i] = (char *)"48.rom";
+  }
+
+  for( i = 0; i < ARRAY_SIZE( machines ); i++ ) {
+    settings_current.nemoide_active = 0;
+    if( machine_select( machines[i] ) ) { r++; continue; }
+    active = libspectrum_snap_alloc();
+    inactive = libspectrum_snap_alloc();
+    if( !active || !inactive ) { r++; goto cleanup; }
+    if( snapshot_copy_to( inactive ) ||
+        libspectrum_snap_nemoide_active( inactive ) ) r++;
+
+    settings_current.nemoide_active = 1;
+    periph_update();
+    if( !periph_is_active( PERIPH_TYPE_NEMOIDE ) ||
+        snapshot_copy_to( active ) ||
+        !libspectrum_snap_nemoide_active( active ) ) r++;
+    {
+      libspectrum_byte *buffer = NULL;
+      libspectrum_snap *decoded = libspectrum_snap_alloc();
+      size_t length = 0;
+      int flags = 0;
+      if( !decoded || libspectrum_snap_write( &buffer, &length, &flags,
+            active, LIBSPECTRUM_ID_SNAPSHOT_SZX, NULL, 0 ) ||
+          !( flags & LIBSPECTRUM_FLAG_SNAPSHOT_MAJOR_INFO_LOSS ) ||
+          libspectrum_snap_read( decoded, buffer, length,
+                                 LIBSPECTRUM_ID_SNAPSHOT_SZX, NULL ) ||
+          libspectrum_snap_nemoide_active( decoded ) ) r++;
+      if( decoded ) libspectrum_snap_free( decoded );
+      libspectrum_free( buffer );
+    }
+    if( snapshot_copy_from( inactive ) ||
+        periph_is_active( PERIPH_TYPE_NEMOIDE ) ) r++;
+    if( snapshot_copy_from( active ) ||
+        !periph_is_active( PERIPH_TYPE_NEMOIDE ) ) r++;
+
+    libspectrum_snap_free( active ); active = NULL;
+    libspectrum_snap_free( inactive ); inactive = NULL;
+  }
+
+  settings_current.nemoide_active = 1;
+  if( machine_select( LIBSPECTRUM_MACHINE_48 ) ) r++;
+  active = libspectrum_snap_alloc();
+  if( !active ) { r++; goto cleanup; }
+  if( periph_is_active( PERIPH_TYPE_NEMOIDE ) || snapshot_copy_to( active ) ||
+      libspectrum_snap_nemoide_active( active ) ) r++;
+  libspectrum_snap_set_nemoide_active( active, 1 );
+  if( snapshot_copy_from( active ) ||
+      periph_is_active( PERIPH_TYPE_NEMOIDE ) ) r++;
+
+cleanup:
+  if( active ) libspectrum_snap_free( active );
+  if( inactive ) libspectrum_snap_free( inactive );
+  settings_current.nemoide_active = old_option;
+  for( i = 0; i < ARRAY_SIZE( rom_options ); i++ )
+    *rom_options[i] = old_roms[i];
+  if( machine_select( old_machine ) ) r++;
+  if( r ) fprintf( stderr, "nemoide_snapshot_test failed (%d)\n", r );
+  return r;
+}
+
+static int
 snapshot_custom_rom_is_replaced_by_soft_reset_test( void )
 {
   static const libspectrum_machine machines[] = {
@@ -5515,6 +5598,7 @@ unittests_run( void )
   r += retained_bus_benchmark();
   r += snapshot_copy_from_releases_keyboard_test();
   r += snapshot_copy_from_releases_joystick_test();
+  r += nemoide_snapshot_test();
   r += snapshot_custom_rom_is_replaced_by_soft_reset_test();
   r += snapshot_machine_rom_without_file_test();
   r += snapshot_missing_rom_file_uses_snapshot_rom_test();

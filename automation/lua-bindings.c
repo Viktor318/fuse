@@ -217,14 +217,14 @@ static int
 settings( lua_State *L )
 {
   static const char *const allowed[] = { "auto_load", "tape_traps", "divmmc",
-                                         "interface1", NULL };
+                                         "interface1", "nemoide", NULL };
   settings_info *copy;
   fuse_host_operation_result status;
-  int seen[4], value[4], reset_allowed = 0;
+  int seen[5], value[5], reset_allowed = 0;
   size_t i;
   lua_host_require_ready( L ); luaL_checktype( L, 1, LUA_TTABLE );
   lua_host_keys( L, 1, allowed );
-  for( i = 0; i < 4; i++ ) {
+  for( i = 0; i < 5; i++ ) {
     lua_getfield( L, 1, allowed[i] );
     seen[i] = !lua_isnil( L, -1 );
     if( seen[i] ) luaL_checktype( L, -1, LUA_TBOOLEAN );
@@ -239,11 +239,82 @@ settings( lua_State *L )
   if( seen[1] ) copy->tape_traps = value[1];
   if( seen[2] ) copy->divmmc_enabled = value[2];
   if( seen[3] ) copy->interface1 = value[3];
+  if( seen[4] ) copy->nemoide_active = value[4];
   status = fuse_host_apply_settings( copy, reset_allowed );
   fuse_host_free_settings( copy );
   lua_host_operation( L, "apply settings (reset permission must be explicit)",
                       status );
   return 0;
+}
+
+static libspectrum_ide_unit
+nemoide_unit( lua_State *L )
+{
+  size_t length;
+  const char *unit = luaL_checklstring( L, 1, &length );
+  if( length == 6 && !memcmp( unit, "master", 6 ) )
+    return LIBSPECTRUM_IDE_MASTER;
+  if( length == 5 && !memcmp( unit, "slave", 5 ) )
+    return LIBSPECTRUM_IDE_SLAVE;
+  luaL_argerror( L, 1, "expected master or slave" );
+  return LIBSPECTRUM_IDE_MASTER;
+}
+
+static int
+insert_nemoide( lua_State *L )
+{
+  libspectrum_ide_unit unit = nemoide_unit( L );
+  size_t length;
+  const char *path = luaL_checklstring( L, 2, &length );
+  fuse_media_decision_id request;
+  if( !length || strlen( path ) != length )
+    return luaL_argerror( L, 2, "expected a nonempty path without NUL" );
+  lua_host_require_ready( L ); lua_host_resume( L );
+  lua_host_operation( L, "insert NemoIDE media (unresolved decisions require explicit host policy)",
+                      fuse_host_insert_mass_storage( PERIPH_TYPE_NEMOIDE, unit,
+                                                     path, &request ) );
+  return 0;
+}
+
+static int
+eject_nemoide( lua_State *L )
+{
+  libspectrum_ide_unit unit = nemoide_unit( L );
+  fuse_media_decision_id request;
+  lua_host_require_ready( L ); lua_host_resume( L );
+  lua_host_operation( L, "eject NemoIDE media (unresolved decisions require explicit host policy)",
+                      fuse_host_eject_mass_storage( PERIPH_TYPE_NEMOIDE, unit,
+                                                    &request ) );
+  return 0;
+}
+
+static int
+commit_nemoide( lua_State *L )
+{
+  libspectrum_ide_unit unit = nemoide_unit( L );
+  lua_host_require_ready( L ); lua_host_resume( L );
+  lua_host_operation( L, "commit NemoIDE media",
+                      fuse_host_commit_mass_storage( PERIPH_TYPE_NEMOIDE,
+                                                      unit ) );
+  return 0;
+}
+
+static int
+nemoide_info( lua_State *L )
+{
+  libspectrum_ide_unit unit = nemoide_unit( L );
+  fuse_mass_storage_info *info;
+  lua_host_require_ready( L );
+  lua_host_operation( L, "inspect NemoIDE media",
+                      fuse_host_copy_mass_storage_info( PERIPH_TYPE_NEMOIDE,
+                                                        unit, &info ) );
+  lua_newtable( L );
+  lua_pushboolean( L, info->active ); lua_setfield( L, -2, "active" );
+  if( info->backing_name ) lua_pushstring( L, info->backing_name );
+  else lua_pushnil( L );
+  lua_setfield( L, -2, "backing_name" );
+  fuse_mass_storage_info_free( info );
+  return 1;
 }
 
 static int
@@ -303,6 +374,8 @@ static const luaL_Reg bindings[] = {
   {"expect", expect}, {"open", open_file}, {"play_rzx", play_rzx},
   {"stop_rzx", stop_rzx},
   {"insert_tape", insert_tape}, {"insert_disk", insert_disk},
+  {"insert_nemoide", insert_nemoide}, {"eject_nemoide", eject_nemoide},
+  {"commit_nemoide", commit_nemoide}, {"nemoide_info", nemoide_info},
   {"tape_play", tape_play},
   {"tape_stop", tape_stop}, {"tape_rewind", tape_rewind}, {"reset", reset},
   {"machine", machine}, {"settings", settings}, {"record_rzx", record_rzx},

@@ -125,6 +125,7 @@ Posthook, periph_posthook
 peripherals_disk
 Disk Peripheral Options
 Checkbox, Simple (8)-bit IDE, simpleide_active, INPUT_KEY_8
+Checkbox, N(e)mo 8-bit IDE, nemoide_active, INPUT_KEY_e
 Checkbox, (Z)XATASP interface, zxatasp_active, INPUT_KEY_z
 Checkbox, ZXATASP up(l)oad, zxatasp_upload, INPUT_KEY_l
 Checkbox, Z(X)ATASP write protect, zxatasp_wp, INPUT_KEY_x

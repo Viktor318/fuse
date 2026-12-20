@@ -183,6 +183,9 @@ mdr_file8, string, NULL,, microdrive-8-file
 simpleide_active, boolean, 0,, simpleide
 simpleide_master_file, string, NULL,, simpleide-masterfile
 simpleide_slave_file, string, NULL,, simpleide-slavefile
+nemoide_active, boolean, 0,, nemoide
+nemoide_master_file, string, NULL,, nemoide-masterfile
+nemoide_slave_file, string, NULL,, nemoide-slavefile
 zxatasp_active, boolean, 0,, zxatasp
 zxatasp_upload, boolean, 0,, zxatasp-upload
 zxatasp_wp, boolean, 0,, zxatasp-write-protect

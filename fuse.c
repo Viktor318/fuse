@@ -69,6 +69,7 @@
 #include "peripherals/disk/fdd.h"
 #include "peripherals/ide/divide.h"
 #include "peripherals/ide/divmmc.h"
+#include "peripherals/ide/nemoide.h"
 #include "peripherals/ide/simpleide.h"
 #include "peripherals/ide/zxatasp.h"
 #include "peripherals/ide/zxcf.h"
@@ -243,7 +244,8 @@ settings_request_startup_actions( const settings_info *s )
          s->didaktik80disk_file || s->discipledisk_file || s->betadisk_file ||
          s->dck_file || s->if2_file || s->mdr_file || s->mdr_file2 ||
          s->mdr_file3 || s->mdr_file4 || s->mdr_file5 || s->mdr_file6 ||
-         s->mdr_file7 || s->mdr_file8 || s->simpleide_master_file ||
+         s->mdr_file7 || s->mdr_file8 || s->nemoide_master_file ||
+         s->nemoide_slave_file || s->simpleide_master_file ||
          s->simpleide_slave_file || s->zxatasp_master_file ||
          s->zxatasp_slave_file || s->zxcf_pri_file || s->divide_master_file ||
          s->divide_slave_file || s->divmmc_file || s->zxmmc_file ||
@@ -739,6 +741,7 @@ run_startup_manager( display_startup_context *ui GCC_UNUSED )
   memory_register_startup();
   mempool_register_startup();
   multiface_register_startup();
+  nemoide_register_startup();
   opus_register_startup();
   phantom_typist_register_startup();
   plusd_register_startup();
@@ -1151,6 +1154,8 @@ parse_nonoption_args( int argc, char **argv, int first_arg,
         settings_set_string( &start_files->zxcf, filename );
       } else if( settings_current.zxatasp_active ) {
         settings_set_string( &start_files->zxatasp_master, filename );
+      } else if( settings_current.nemoide_active ) {
+        settings_set_string( &start_files->nemoide_master, filename );
       } else if( settings_current.simpleide_active ) {
         settings_set_string( &start_files->simpleide_master, filename );
       } else if( settings_current.divide_enabled ) {
@@ -1363,6 +1368,20 @@ do_start_files( fuse_start_files *start_files )
   }
 
   /* IDE hard disk images */
+
+  if( start_files->nemoide_master ) {
+    error = nemoide_insert( start_files->nemoide_master,
+                            LIBSPECTRUM_IDE_MASTER );
+    nemoide_reset( 0 );
+    if( error ) return error;
+  }
+
+  if( start_files->nemoide_slave ) {
+    error = nemoide_insert( start_files->nemoide_slave,
+                            LIBSPECTRUM_IDE_SLAVE );
+    nemoide_reset( 0 );
+    if( error ) return error;
+  }
 
   if( start_files->simpleide_master ) {
     error = simpleide_insert( start_files->simpleide_master,

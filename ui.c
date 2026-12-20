@@ -675,6 +675,16 @@ static const struct menu_item_entries menu_item_lookup[] = {
 
   { UI_MENU_ITEM_MEDIA_IDE, "/Media/IDE" },
 
+  { UI_MENU_ITEM_MEDIA_IDE_NEMO, "/Media/IDE/Nemo" },
+
+  { UI_MENU_ITEM_MEDIA_IDE_NEMO_MASTER_EJECT,
+    "/Media/IDE/Nemo/Master/Commit",
+    "/Media/IDE/Nemo/Master/Eject", 0 },
+
+  { UI_MENU_ITEM_MEDIA_IDE_NEMO_SLAVE_EJECT,
+    "/Media/IDE/Nemo/Slave/Commit",
+    "/Media/IDE/Nemo/Slave/Eject", 0 },
+
   { UI_MENU_ITEM_MEDIA_IDE_SIMPLE8BIT, "/Media/IDE/Simple 8-bit" },
 
   { UI_MENU_ITEM_MEDIA_IDE_SIMPLE8BIT_MASTER_EJECT,

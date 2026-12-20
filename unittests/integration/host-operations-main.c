@@ -21,6 +21,7 @@
 #include "unittests/unittests.h"
 
 struct host_test_rom_provider provider;
+static int filesystem_test_roms;
 
 void filesystem_tests( void );
 void filesystem_prepare( void );
@@ -199,6 +200,10 @@ acquire_rom( void *context, const char *name, fuse_host_rom *rom )
     rom->custom = 1;
     return 0;
   }
+  /* Filesystem tests exercise the controller, not the Scorpion firmware. */
+  if( filesystem_test_roms &&
+      ( !strncmp( name, "256s-", 5 ) || !strcmp( name, "trdos.rom" ) ) )
+    filename = "48.rom";
   /* Controller/save tests do not boot Pentagon DOS or require unbundled ROMs. */
   if( provider.synthetic_beta ) {
     if( !strcmp( name, "128p-0.rom" ) ) filename = "128-0.rom";
@@ -576,7 +581,10 @@ host_operations_test( int argc, char **argv )
     assert( !fuse_host_config_set_auto_load( config, strcmp( argv[1], "open-noauto" ) != 0 ) );
   if( !strcmp( argv[1], "filesystem" ) || !strcmp( argv[1], "filesystem-oracle" ) )
     assert( !fuse_host_config_set_auto_load( config, 0 ) );
-  if( !strcmp( argv[1], "filesystem" ) ) filesystem_prepare();
+  if( !strcmp( argv[1], "filesystem" ) ) {
+    filesystem_test_roms = 1;
+    filesystem_prepare();
+  }
   if( memory_tape ) tape_memory_prepare();
   assert( fuse_host_config_set_joystick( config, 3, 0 ) );
   assert( fuse_host_config_set_joystick( config, 0, 8 ) );

@@ -103,16 +103,27 @@ Other operations:
 | `key(name, pressed)`, `release_all()` | Spectrum matrix input; names include lowercase letters, digits, space, enter, caps and symbol |
 | `read8(address)`, `read_memory(address, length)` | Read mapped memory; the latter returns a Lua byte string |
 | `registers()` | Copy CPU register values at a debugger stop |
-| `settings(table, allow_reset)` | Apply auto_load, tape_traps, divmmc and interface1 through the existing settings model; reset permission defaults false |
+| `settings(table, allow_reset)` | Apply auto_load, tape_traps, divmmc, interface1 and nemoide through the existing settings model; reset permission defaults false |
 | `reset(kind)`, `machine(id)` | Soft/hard reset or machine selection |
 | `open(path)`, `save_snapshot(path)` | Existing media identification/open and chosen-target snapshot save |
 | `insert_tape(path)`, `tape_play()`, `tape_stop()`, `tape_rewind()` | Explicit tape insertion/transport; play toggles the transport |
 | `insert_disk(controller, slot, path)` | Explicit floppy insertion; zero-based slot and plus3/beta/plusd/opus/disciple/didaktik controller |
+| `insert_nemoide(unit, path)`, `eject_nemoide(unit)`, `commit_nemoide(unit)` | Insert, eject or explicitly commit an HDF; unit is `master` or `slave` |
+| `nemoide_info(unit)` | Return `{active=boolean, backing_name=string or nil}` for a NemoIDE drive |
 | `record_rzx(path)`, `stop_rzx()`, `play_rzx(path)` | Recording with an embedded snapshot and replay |
 
 Open keeps current host joystick mappings when a snapshot offers replacements.
 Other unresolved media decisions fail the scenario rather than silently saving
 or discarding changes. Save/record paths are explicit overwrite authorization.
+
+NemoIDE is available only on ZX-BUS machines (Scorpion and Pentagon 1024).
+Enable it with `fuse.settings({nemoide=true}, true)` before inserting a drive;
+the second argument explicitly permits the required hard reset. Insertion does
+not commit disk changes. Call `commit_nemoide` explicitly before ejecting or
+replacing a dirty drive, or before the script ends: unresolved dirty-media
+operations fail, and session shutdown discards uncommitted IDE changes.
+NemoIDE is not represented in SZX or other snapshot files; opening one disables
+the interface, and saving one while it is active reports major information loss.
 
 ## Results and evidence
 

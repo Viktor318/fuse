@@ -26,6 +26,7 @@
 #include "settings.h"
 #include "utils.h"
 #include "peripherals/ide/divmmc.h"
+#include "peripherals/ide/nemoide.h"
 #include "peripherals/ide/simpleide.h"
 #include "peripherals/ide/zxatasp.h"
 #include "peripherals/ide/divide.h"
@@ -36,7 +37,8 @@ static int
 mass_storage_target( periph_type controller, libspectrum_ide_unit unit )
 {
   switch( controller ) {
-  case PERIPH_TYPE_SIMPLEIDE: case PERIPH_TYPE_ZXATASP: case PERIPH_TYPE_DIVIDE:
+  case PERIPH_TYPE_NEMOIDE: case PERIPH_TYPE_SIMPLEIDE:
+  case PERIPH_TYPE_ZXATASP: case PERIPH_TYPE_DIVIDE:
     return unit == LIBSPECTRUM_IDE_MASTER || unit == LIBSPECTRUM_IDE_SLAVE;
   case PERIPH_TYPE_ZXCF: case PERIPH_TYPE_DIVMMC: case PERIPH_TYPE_ZXMMC:
     return unit == LIBSPECTRUM_IDE_MASTER;
@@ -48,6 +50,9 @@ static const char *
 mass_storage_name( periph_type controller, libspectrum_ide_unit unit )
 {
   switch( controller ) {
+  case PERIPH_TYPE_NEMOIDE: return unit ==
+           LIBSPECTRUM_IDE_MASTER ? settings_current.nemoide_master_file :
+           settings_current.nemoide_slave_file;
   case PERIPH_TYPE_SIMPLEIDE: return unit ==
            LIBSPECTRUM_IDE_MASTER ? settings_current.simpleide_master_file :
            settings_current.simpleide_slave_file;
@@ -68,6 +73,7 @@ static int
 mass_storage_attached( periph_type controller, libspectrum_ide_unit unit )
 {
   switch( controller ) {
+  case PERIPH_TYPE_NEMOIDE: return nemoide_backing_attached( unit );
   case PERIPH_TYPE_SIMPLEIDE: return simpleide_backing_attached( unit );
   case PERIPH_TYPE_ZXATASP: return zxatasp_backing_attached( unit );
   case PERIPH_TYPE_DIVIDE: return divide_backing_attached( unit );
@@ -83,6 +89,7 @@ mass_storage_eject( periph_type controller, libspectrum_ide_unit unit,
                     int save )
 {
   switch( controller ) {
+  case PERIPH_TYPE_NEMOIDE: return nemoide_eject_authorized( unit, save );
   case PERIPH_TYPE_SIMPLEIDE: return simpleide_eject_authorized( unit, save );
   case PERIPH_TYPE_ZXATASP: return zxatasp_eject_authorized( unit, save );
   case PERIPH_TYPE_DIVIDE: return divide_eject_authorized( unit, save );
@@ -98,6 +105,7 @@ mass_storage_insert( periph_type controller, libspectrum_ide_unit unit,
                      const char *filename )
 {
   switch( controller ) {
+  case PERIPH_TYPE_NEMOIDE: return nemoide_insert( filename, unit );
   case PERIPH_TYPE_SIMPLEIDE: return simpleide_insert( filename, unit );
   case PERIPH_TYPE_ZXATASP: return zxatasp_insert( filename, unit );
   case PERIPH_TYPE_DIVIDE: return divide_insert( filename, unit );
@@ -112,6 +120,7 @@ static int
 mass_storage_commit( periph_type controller, libspectrum_ide_unit unit )
 {
   switch( controller ) {
+  case PERIPH_TYPE_NEMOIDE: return nemoide_commit( unit );
   case PERIPH_TYPE_SIMPLEIDE: return simpleide_commit( unit );
   case PERIPH_TYPE_ZXATASP: return zxatasp_commit( unit );
   case PERIPH_TYPE_DIVIDE: return divide_commit( unit );
@@ -158,6 +167,7 @@ static int
 mass_storage_dirty( periph_type controller, libspectrum_ide_unit unit )
 {
   switch( controller ) {
+  case PERIPH_TYPE_NEMOIDE: return nemoide_dirty( unit );
   case PERIPH_TYPE_SIMPLEIDE: return simpleide_dirty( unit );
   case PERIPH_TYPE_ZXATASP: return zxatasp_dirty( unit );
   case PERIPH_TYPE_DIVIDE: return divide_dirty( unit );
@@ -239,6 +249,8 @@ fuse_mass_storage_quit_next( fuse_quit_request *next )
     periph_type controller;
     libspectrum_ide_unit unit;
   } order[] = {
+    { PERIPH_TYPE_NEMOIDE, LIBSPECTRUM_IDE_MASTER },
+    { PERIPH_TYPE_NEMOIDE, LIBSPECTRUM_IDE_SLAVE },
     { PERIPH_TYPE_SIMPLEIDE, LIBSPECTRUM_IDE_MASTER },
     { PERIPH_TYPE_SIMPLEIDE, LIBSPECTRUM_IDE_SLAVE },
     { PERIPH_TYPE_ZXATASP, LIBSPECTRUM_IDE_MASTER },

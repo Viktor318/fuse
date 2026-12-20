@@ -48,6 +48,7 @@
 #include "peripherals/dck.h"
 #include "peripherals/ide/divide.h"
 #include "peripherals/ide/divmmc.h"
+#include "peripherals/ide/nemoide.h"
 #include "peripherals/ide/simpleide.h"
 #include "peripherals/ide/zxatasp.h"
 #include "peripherals/ide/zxcf.h"
@@ -267,7 +268,8 @@ open_loaded_file( utils_file *file, int autoload, libspectrum_id_t *type_ptr,
 
   case LIBSPECTRUM_CLASS_HARDDISK: {
     periph_type controller;
-    if( !settings_current.simpleide_active &&
+    if( !settings_current.nemoide_active  &&
+	!settings_current.simpleide_active &&
 	!settings_current.zxatasp_active   &&
 	!settings_current.divide_enabled   &&
 	!settings_current.divmmc_enabled   &&
@@ -279,6 +281,7 @@ open_loaded_file( utils_file *file, int autoload, libspectrum_id_t *type_ptr,
 
     if( settings_current.zxcf_active ) controller = PERIPH_TYPE_ZXCF;
     else if( settings_current.zxatasp_active ) controller = PERIPH_TYPE_ZXATASP;
+    else if( settings_current.nemoide_active ) controller = PERIPH_TYPE_NEMOIDE;
     else if( settings_current.simpleide_active ) controller = PERIPH_TYPE_SIMPLEIDE;
     else if( settings_current.divide_enabled ) controller = PERIPH_TYPE_DIVIDE;
     else if( settings_current.zxmmc_enabled ) controller = PERIPH_TYPE_ZXMMC;
@@ -288,6 +291,7 @@ open_loaded_file( utils_file *file, int autoload, libspectrum_id_t *type_ptr,
     switch( controller ) {
     case PERIPH_TYPE_ZXCF: error = zxcf_insert( filename ); break;
     case PERIPH_TYPE_ZXATASP: error = zxatasp_insert( filename, LIBSPECTRUM_IDE_MASTER ); break;
+    case PERIPH_TYPE_NEMOIDE: error = nemoide_insert( filename, LIBSPECTRUM_IDE_MASTER ); break;
     case PERIPH_TYPE_SIMPLEIDE: error = simpleide_insert( filename, LIBSPECTRUM_IDE_MASTER ); break;
     case PERIPH_TYPE_DIVIDE: error = divide_insert( filename, LIBSPECTRUM_IDE_MASTER ); break;
     case PERIPH_TYPE_ZXMMC: error = zxmmc_insert( filename ); break;

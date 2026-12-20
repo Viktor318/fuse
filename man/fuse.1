@@ -1526,6 +1526,27 @@ The default option is
 .IR None .
 .RE
 .PP
+.B \-\-nemoide
+.RS
+Specify whether Fuse will emulate the Nemo IDE interface.
+This interface is available only on machines with ZX-BUS expansion
+slots, currently the Scorpion and the Pentagon 1024.
+.RE
+.PP
+.B \-\-nemoide\-masterfile
+.I file
+.RS
+Specify a HDF file to connect to the emulated Nemo IDE
+interface's master channel.
+.RE
+.PP
+.B \-\-nemoide\-slavefile
+.I file
+.RS
+Specify a HDF file to connect to the emulated Nemo IDE
+interface's slave channel.
+.RE
+.PP
 .B \-\-simpleide
 .RS
 Specify whether Fuse will emulate the simple 8-bit IDE interface
@@ -3056,6 +3077,19 @@ aborts). Note that any changed settings only apply to the
 currently-running Fuse. Also note that any changes that enable and disable
 peripherals may result in a hard reset of the emulated machine.
 .PP
+.I "Nemo IDE"
+.RS
+If this option is selected, Fuse will emulate the Nemo IDE
+interface, and allow hard disks to be connected and disconnected via
+the
+.I "Media, IDE, Nemo"
+menu.
+This interface is a ZX-BUS card and is available only on machines with
+ZX-BUS expansion slots, currently the Scorpion and the Pentagon 1024.
+Snapshot files do not preserve this interface or its state. Saving an SZX,
+Z80, SNA or DSnap snapshot with Nemo IDE active reports major information loss.
+.RE
+.PP
 .I "Simple 8-bit IDE"
 .RS
 If this option is selected, Fuse will emulate the simple 8-bit IDE
@@ -4174,6 +4208,38 @@ cause the emulated machine to be reset and the cartridge loaded.
 .RS
 Remove the cartridge from the Interface\ 2 cartridge slot. This will
 cause the emulated machine to be reset.
+.RE
+.PP
+.I "Media, IDE, Nemo, Master, Insert..."
+.RS
+Connect an IDE hard disk to the Nemo interface's master channel.
+.RE
+.PP
+.I "Media, IDE, Nemo, Master, Commit"
+.RS
+Cause any writes which have been done to virtual hard disk attached to
+the Nemo interface's master channel to be committed to the
+real disk, such that they survive the virtual disk being ejected.
+.RE
+.PP
+.I "Media, IDE, Nemo, Master, Eject"
+.RS
+Eject the virtual hard disk from the Nemo interface's master
+channel. Note that any writes to the virtual hard disk will be lost
+unless the
+.I "Media, IDE, Nemo, Master, Commit"
+option is used before the disk is ejected.
+.RE
+.PP
+.I "Media, IDE, Nemo, Slave, Insert..."
+.br
+.I "Media, IDE, Nemo, Slave, Commit"
+.br
+.I "Media, IDE, Nemo, Slave, Eject"
+.RS
+The same as the
+.I "Media, IDE, Nemo, Master"
+entries above, but for the Nemo interface's slave channel.
 .RE
 .PP
 .I "Media, IDE, Simple 8-bit, Master, Insert..."

@@ -40,6 +40,8 @@ fuse_start_files_init( fuse_start_files *files )
   utils_file_init( &files->snapshot, settings_current.snapshot );
   utils_file_init( &files->tape, settings_current.tape_file );
 
+  files->nemoide_master = utils_safe_strdup( settings_current.nemoide_master_file );
+  files->nemoide_slave = utils_safe_strdup( settings_current.nemoide_slave_file );
   files->simpleide_master = utils_safe_strdup( settings_current.simpleide_master_file );
   files->simpleide_slave = utils_safe_strdup( settings_current.simpleide_slave_file );
   files->zxatasp_master = utils_safe_strdup( settings_current.zxatasp_master_file );
@@ -80,6 +82,8 @@ fuse_start_files_end( fuse_start_files *files )
   utils_file_free( &files->tape );
   for( i = 0; i < 8; i++ ) utils_file_free( &files->mdr[i] );
 
+  libspectrum_free( files->nemoide_master );
+  libspectrum_free( files->nemoide_slave );
   libspectrum_free( files->simpleide_master );
   libspectrum_free( files->simpleide_slave );
   libspectrum_free( files->zxatasp_master );

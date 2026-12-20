@@ -40,6 +40,7 @@
 #include "peripherals/disk/plusd.h"
 #include "peripherals/ide/divide.h"
 #include "peripherals/ide/divmmc.h"
+#include "peripherals/ide/nemoide.h"
 #include "peripherals/ide/simpleide.h"
 #include "peripherals/ide/zxatasp.h"
 #include "peripherals/ide/zxcf.h"
@@ -675,6 +676,8 @@ MENU_CALLBACK_WITH_ACTION( menu_media_ide_insert )
   case 7: divide_insert( filename, LIBSPECTRUM_IDE_SLAVE  ); break;
   case 8: divmmc_insert( filename ); break;
   case 9: zxmmc_insert( filename ); break;
+  case 10: nemoide_insert( filename, LIBSPECTRUM_IDE_MASTER ); break;
+  case 11: nemoide_insert( filename, LIBSPECTRUM_IDE_SLAVE  ); break;
   }
 
   libspectrum_free( filename );
@@ -696,6 +699,8 @@ MENU_CALLBACK_WITH_ACTION( menu_media_ide_commit )
   case 7: divide_commit( LIBSPECTRUM_IDE_SLAVE  ); break;
   case 8: divmmc_commit(); break;
   case 9: zxmmc_commit(); break;
+  case 10: nemoide_commit( LIBSPECTRUM_IDE_MASTER ); break;
+  case 11: nemoide_commit( LIBSPECTRUM_IDE_SLAVE  ); break;
   }
 
   fuse_emulation_unpause();
@@ -717,6 +722,8 @@ MENU_CALLBACK_WITH_ACTION( menu_media_ide_eject )
   case 7: divide_eject( LIBSPECTRUM_IDE_SLAVE  ); break;
   case 8: divmmc_eject(); break;
   case 9: zxmmc_eject(); break;
+  case 10: nemoide_eject( LIBSPECTRUM_IDE_MASTER ); break;
+  case 11: nemoide_eject( LIBSPECTRUM_IDE_SLAVE  ); break;
   }
 
   fuse_emulation_unpause();
@@ -1031,6 +1038,16 @@ menu_check_media_changed( void )
 
   for( i = 0; i < 8; i++ ) {
     confirm = if1_mdr_eject( i );
+    if( confirm ) return 1;
+  }
+
+  if( settings_current.nemoide_master_file ) {
+    confirm = nemoide_eject( LIBSPECTRUM_IDE_MASTER );
+    if( confirm ) return 1;
+  }
+
+  if( settings_current.nemoide_slave_file ) {
+    confirm = nemoide_eject( LIBSPECTRUM_IDE_SLAVE );
     if( confirm ) return 1;
   }
 

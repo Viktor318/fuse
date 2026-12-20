@@ -71,6 +71,7 @@ _fuse()
             return 0
             ;;
         --divide-masterfile|--divide-slavefile|--divmmc-file| \
+        --nemoide-masterfile|--nemoide-slavefile| \
         --simpleide-masterfile|--simpleide-slavefile| \
         --zxatasp-masterfile|--zxatasp-slavefile|--zxcf-cffile|--zxmmc-file)
             _filedir '@(hdf|HDF)'
@@ -250,7 +251,7 @@ _fuse()
             --no-late-timings --no-loading-sound --no-mdr-random-len
             --no-melodik --no-mouse-swap-buttons --no-movie-stop-after-rzx
             --no-multiface1 --no-multiface128 --no-multiface3
-            --no-multiface1-stealth --no-opus
+            --no-multiface1-stealth --no-nemoide --no-opus
             --no-plus3-detect-speedlock --no-plusd --no-printer
             --no-raw-s-net --no-recreated-spectrum --no-rs232-handshake
             --no-rzx-autosaves --no-simpleide --no-slt --no-sound
@@ -281,6 +282,7 @@ _fuse()
             --rom-ts2068-1 --rom-ttx2000s --rom-usource --rom-uspeech
             --rs232-handshake --rs232-rx --rs232-tx
             --rzx-autosaves --separation
+            --nemoide --nemoide-masterfile --nemoide-slavefile
             --simpleide --simpleide-masterfile --simpleide-slavefile --slt
             --snapshot --snet --sound --sound-device
             --sound-freq --speaker-type --speccyboot --speccyboot-tap

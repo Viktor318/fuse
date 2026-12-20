@@ -470,6 +470,16 @@ Media/Cartridge/Interface 2/_Eject, Item
 
 Media/ID_E, Branch
 
+Media/IDE/_Nemo, Branch
+Media/IDE/Nemo/_Master, Branch
+Media/IDE/Nemo/Master/_Insert..., Item,, menu_media_ide_insert,, 10
+Media/IDE/Nemo/Master/_Commit, Item,, menu_media_ide_commit,, 10
+Media/IDE/Nemo/Master/_Eject, Item,, menu_media_ide_eject,, 10
+Media/IDE/Nemo/_Slave, Branch
+Media/IDE/Nemo/Slave/_Insert..., Item,, menu_media_ide_insert,, 11
+Media/IDE/Nemo/Slave/_Commit, Item,, menu_media_ide_commit,, 11
+Media/IDE/Nemo/Slave/_Eject, Item,, menu_media_ide_eject,, 11
+
 Media/IDE/Simple _8-bit, Branch
 Media/IDE/Simple 8-bit/_Master, Branch
 Media/IDE/Simple 8-bit/Master/_Insert..., Item,, menu_media_ide_insert,, 1

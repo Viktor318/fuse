@@ -58,6 +58,7 @@ libfuse_la_SOURCES += \
                 peripherals/ide/divxxx.c \
                 peripherals/ide/ide.c \
                 peripherals/ide/media.c \
+                peripherals/ide/nemoide.c \
                 peripherals/ide/simpleide.c \
                 peripherals/ide/zxatasp.c \
                 peripherals/ide/zxcf.c \
@@ -112,6 +113,7 @@ noinst_HEADERS += \
                   peripherals/ide/divmmc.h \
                   peripherals/ide/divxxx.h \
                   peripherals/ide/ide.h \
+                  peripherals/ide/nemoide.h \
                   peripherals/ide/simpleide.h \
                   peripherals/ide/zxatasp.h \
                   peripherals/ide/zxcf.h \

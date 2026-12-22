@@ -1330,9 +1330,10 @@ if1_mdr_write( int which, const char *filename )
   libspectrum_free( buffer );
   if( error ) return 1;
 
-  if( mdr->filename && strcmp( filename, mdr->filename ) ) {
+  if( !mdr->filename || strcmp( filename, mdr->filename ) ) {
+    char *new_filename = utils_safe_strdup( filename );
     libspectrum_free( mdr->filename );
-    mdr->filename = utils_safe_strdup( filename );
+    mdr->filename = new_filename;
   }
   return 0;
 }

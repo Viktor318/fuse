@@ -1,9 +1,9 @@
 # ULA snow collision model
 
-`ula_snow_classify()` remains a pure classifier. `ula_snow_observe()` now adapts
-real Z80 refreshes to it when an optional diagnostic observer is active. Neither
-changes CPU state, RAM, timings, events or frame contents. Rendering is not yet
-connected.
+`ula_snow_classify()` remains a pure classifier. `ula_snow_observe()` adapts
+real Z80 refreshes to it and captures frame-local bitmap/attribute overrides.
+Rendering is enabled by default on 16K/48K/128K/+2, independently of optional
+diagnostic tracing. No CPU state, screen RAM, timings or events are changed.
 
 ## Time convention
 
@@ -34,12 +34,12 @@ Example timing anchors, independent of classifier arithmetic: Snow Hold's M1s
 at 14335, 14391 and 14447 have fourth T-states at 14338, 14394 and 14450. Their
 replacement columns are 0, 14 and 28, agreeing with the qualitative 48K hardware
 photographs. This checks the convention; it is **not** full CPU/photographic
-qualification, which requires the later hooked emulator. Timing variants of the
-photographed machines remain unknown.
+qualification, which requires fixture/version-qualified hardware comparisons.
+Timing variants of the photographed machines remain unknown.
 
 ## Eligibility and mapping contract
 
-Only the explicitly qualified 16K, 48K, 128K and +2 profiles are enabled. ASICs,
+Only the explicitly selected 16K, 48K, 128K and +2 profiles are enabled. ASICs,
 clones, and presently unqualified 48K NTSC/128E profiles are rejected even when
 provided with contended RAM and matching display timings.
 
@@ -48,7 +48,7 @@ current CPU read mapping. Supply the physical 16K RAM page number and contention
 flag; supply page -1 for ROM, disconnected memory or a non-system-RAM source.
 The classifier itself does not inspect the emulator's mapping or read memory.
 This keeps the interface independent of CPU/display globals and makes it
-possible to test paging inputs before adding any hot-path hook.
+possible to test paging inputs independently of the CPU hook.
 
 16/48K requires I=$40..$7F, RAM page 5 and screen 5. 128K/+2 additionally accepts
 I=$C0..$FF when its mapped RAM is contended. Only odd physical pages 1/3/5/7
@@ -63,9 +63,9 @@ scanline and eight-pixel column, source RAM page and bitmap/attribute offsets.
 For replacement, source offsets preserve bits 13..7 and substitute only bits
 6..0 of the supplied refresh R. Bit 7 of R is ignored. The caller supplies the
 incremented refresh value; this is an explicit interface convention, not a new
-R increment performed by the classifier. The exact Z80 hook ordering remains
-part of CPU integration; the external antirez core's apparently pre-increment
-refresh address must be qualified before using it as a byte oracle.
+R increment performed by the classifier. Integration tests assert this hook
+convention; the external antirez core's apparently pre-increment refresh address
+must still be qualified before using it as a hardware byte oracle.
 
 On 128K/+2 the replacement page follows the hardware-derived table:
 
@@ -78,9 +78,9 @@ On 128K/+2 the replacement page follows the hardware-derived table:
 
 A duplicate result targets the odd column but identifies the preceding even
 column's ordinary offsets and displayed page. It does not apply refresh-R
-substitution or the replacement-page table. A later fetch consumer must retain
-the actual first bitmap/attribute pair (including preceding interference), not
-reread these addresses from potentially changed RAM at frame-render time.
+substitution or the replacement-page table. The renderer retains the actual
+first bitmap/attribute pair (including preceding overrides), rather than
+rereading these addresses from changed RAM at frame-render time.
 
 ## Independent tests
 
@@ -144,12 +144,13 @@ opcode address. R is canonicalised from the low seven counting bits and R7.
 The owner-thread `ula_snow_set_observer()` callback borrows a complete record of
 current refresh mapping, timing and classification. It must not execute or mutate
 the emulator, and its registration may only change between core turns. No trace
-is active by default. The GNU threaded dispatch skips the primary observation
-block entirely while inactive, prefix/interrupt hooks check the active flag,
-and no mapping lookup or classifier call occurs. When active, I's bit6 rejects
-uninteresting refresh ranges cheaply, but is rechecked dynamically: `LD I,A`
-can enter the eligible range during the same core turn. CORETEST compiles out
-all observation/check-list references and has no new module link dependency.
+is active by default. `ula_snow_active` now enables the CPU path for rendering OR
+tracing; stopping a trace must not disable rendering. The GNU threaded dispatch
+skips the primary observation block only when neither consumer needs it. I's
+bit 6 rejects uninteresting refresh ranges without a call or mapping lookup,
+and is rechecked dynamically: `LD I,A` can enter the eligible range during the
+same core turn. CORETEST compiles out all observation/check-list references
+and has no new module link dependency.
 
 `unittests/ula_snow_refresh.c` exercises actual CPU instructions, both early/late
 variants, fast and contended opcode locations, CB/ED/DD/FD, repeated/mixed and
@@ -210,10 +211,81 @@ are model/assembly predictions, not new independently measured hardware facts.
 The photographed machines' timing variants remain unclassified; full rendered
 hardware comparison is still later work.
 
-A paired five-repeat, 50000-frame snapshot replay against a saved pre-hook
+Before default-on rendering was added, a paired five-repeat, 50000-frame
+snapshot replay against a saved pre-hook
 83ab8fb5 executable measured median ratios after/before: fast I=$3F 1.020,
 fast I=$40 0.997, contended I=$3F 0.967, contended I=$40 0.992. CPU states matched exactly. Process timing includes startup
 and is host/layout sensitive, so these are observations, not a guarantee of zero
 cost. The initial per-refresh out-of-line disabled path was measurably slower and
-was replaced by the optional threaded check. Rendering will require its own
-active path and fresh performance qualification.
+was replaced by the optional threaded check. Default-on rendering has its own active path and needs separate performance
+qualification, described below.
+
+## Frame-local rendering
+
+`display_dirty.c` owns 192 per-line masks and captured bitmap/attribute byte
+arrays. `display_write_if_dirty_sinclair()` consumes these in place of RAM;
+colour parsing, FLASH/BRIGHT, redraw caching, dirty rectangles, scalers and
+logical capture use the existing path. No screen-memory byte is patched.
+
+A replacement captures its selected physical RAM page and both source bytes in
+the refresh callback, before any later opcode writes or bank changes. A
+duplicate commits through the even chunk and copies its latched low 16 bits from
+`display_last_screen`, including any override. The first fetch lies inside the
+same M1 as the duplicate refresh, with no intervening CPU write. This makes the
+existing deferred renderer a valid source latch in the current instruction/event
+model; it does not assume independent DMA can run between those phases. Fetch
+coordinates, not global `tstates`, are used for that commit because IRQ/NMI
+callbacks observe the refresh before advancing their entry-cycle clock.
+
+Overrides mark clean targets maybe-dirty. A target already committed by an eager
+critical flush is corrected immediately; later RAM writes cannot replace its
+captured bytes. At each emulated display-frame completion, the critical region
+is flushed BEFORE masks expire. Expiry queues every affected chunk for ordinary
+RAM rendering in the next frame, even with no RAM write. This restores clean
+pixels and is independent of frontend presentation skipping. The completed
+image remains in `display_last_screen` for capture/movie readers after expiry.
+
+Successful machine reset calls `ula_snow_reset()` after ROM/RAM and mapping
+restoration: it clears in-flight overrides, rebases the critical cursor and
+selects profile support while retaining the last rendered image.
+Generic UI `display_refresh_all()` does not discard active fetches. SZX loading
+therefore drops stale renderer state; a snapshot does not serialise historical
+fetch latches, so a partially completed frame after load is not a reconstruction
+of its pre-save pixel history. Allow complete settling frames for comparisons.
+
+`unittests/ula_snow_render.c` checks captured bytes and unchanged RAM, redraws
+without target writes, subsequent clean restoration, writes behind the beam,
+first/last screen chunks, duplicate latching (including an existing override),
+real 128K bank/screen changes, skipped presentation, reset, in-memory snapshot
+restore and unsupported-profile switching. These run without external TAPs.
+
+Optional end-to-end checks:
+
+```sh
+python3 unittests/fixtures/snow/rendering.py ./fuse-lua ./roms \
+  --reference-executable /path/to/pre-rendering/fuse-lua
+```
+
+The runner uses authenticated retained Snow Hold snapshots for both timings.
+Tracing on/off (including frames after stop) must produce identical PNGs,
+CPU state and SZX bytes. With a pre-rendering reference, active snow must alter
+PNGs but leave CPU/settings/SZX byte-identical; exit via Space, clean snapshot
+reload, soft reset and switching to +3 must converge to the reference's clean
+images. Thus a correct location alone cannot hide dirty-restoration or RAM
+pollution bugs. These are functional checks, not emulator-derived hardware
+goldens, and do not alter `expectations.json`.
+
+All ten initial TAP workflows still have byte-identical CPU/settings and SZX
+state versus baseline. Seven captured PNGs change; snow.tap late and ULA128 in
+both timings do not. A three-frame ULA128 early trace has 34743 eligible refreshes
+and zero classified collisions at its retained stage. This needs fixture-stage/
+phase qualification before claiming ULA128 coverage; unchanged pixels alone
+are not a rendering verdict. Independent hardware pixel qualification remains
+fuse-du5c.7.
+
+Initial three-pair, 50000-frame process benchmarks versus ec4d7cec measure ratios
+1.019 fast I=$3F, 1.980 fast I=$40, 0.981 slow I=$3F, 1.305 slow I=$40, with identical
+CPU state. Normal-I overhead is small in these samples, but continuously eligible
+I=$40 can be substantially more expensive. These shared-host measurements are
+not a final budget: retain them for fuse-du5c.9 rather than calling the affected
+path free. No floating-bus behaviour was changed.

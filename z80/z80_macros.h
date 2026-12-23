@@ -115,10 +115,14 @@
 
 /* Observe the real refresh, never contend its address or change R. Most
    software has I=$3f; reject it without a call or mapping lookup. */
-#define Z80_OBSERVE_REFRESH(time,refresh_r,pc,kind) do { \
-  if( ula_snow_observer_active && ( I & 0x40 ) ) \
+#define Z80_OBSERVE_REFRESH_ACTIVE(time,refresh_r,pc,kind) do { \
+  if( I & 0x40 ) \
     ula_snow_observe( (time), I, \
       ( (refresh_r) & 0x7f ) | ( R7 & 0x80 ), (pc), (kind) ); \
+} while( 0 )
+#define Z80_OBSERVE_REFRESH(time,refresh_r,pc,kind) do { \
+  if( ula_snow_active ) \
+    Z80_OBSERVE_REFRESH_ACTIVE( time, refresh_r, pc, kind ); \
 } while( 0 )
 
 #define contend_read(address,time) \
@@ -144,6 +148,7 @@
 
 /* Keep the standalone core tester independent of machine/display state. */
 #define Z80_OBSERVE_REFRESH(time,refresh_r,pc,kind) do { } while( 0 )
+#define Z80_OBSERVE_REFRESH_ACTIVE(time,refresh_r,pc,kind) do { } while( 0 )
 
 void contend_read( libspectrum_word address, libspectrum_dword time );
 void contend_read_no_mreq( libspectrum_word address, libspectrum_dword time );

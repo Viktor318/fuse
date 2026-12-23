@@ -33,6 +33,14 @@ static libspectrum_qword display_is_dirty[ DISPLAY_SCREEN_HEIGHT ];
    corresponds to pixels 0-7, bit 31 to pixels 248-255. */
 static libspectrum_dword display_maybe_dirty[ DISPLAY_HEIGHT ];
 
+/* A fetch override is valid only for this emulated frame. Pixels remain in
+   display_last_screen after expiry; requeue these chunks to restore ordinary
+   RAM next frame even when software makes no screen writes. */
+static int snow_present;
+static libspectrum_dword snow_mask[ DISPLAY_HEIGHT ];
+static libspectrum_byte snow_data[ DISPLAY_HEIGHT ][ DISPLAY_WIDTH_COLS ];
+static libspectrum_byte snow_attr[ DISPLAY_HEIGHT ][ DISPLAY_WIDTH_COLS ];
+
 /* This value signifies that the entire line must be redisplayed */
 static libspectrum_qword display_all_dirty;
 
@@ -265,6 +273,70 @@ copy_critical_region( int beam_x, int beam_y )
 }
 
 void
+display_snow_set_chunk( int x, int y, libspectrum_byte data,
+                        libspectrum_byte attr )
+{
+  libspectrum_dword bit = (libspectrum_dword)1 << x;
+  snow_data[y][x] = data;
+  snow_attr[y][x] = attr;
+  snow_mask[y] |= bit;
+  snow_present = 1;
+  display_maybe_dirty[y] |= bit;
+  /* Normally the collided chunk has not yet been committed. Also handle an
+     eager critical-region flush at the same instruction boundary. */
+  if( y < critical_region_y ||
+      ( y == critical_region_y && x < critical_region_x ) )
+    display_write_if_dirty( x, y );
+}
+
+int
+display_snow_get_chunk( int x, int y, libspectrum_byte *data,
+                        libspectrum_byte *attr )
+{
+  if( !( snow_mask[y] & ( (libspectrum_dword)1 << x ) ) ) return 0;
+  *data = snow_data[y][x];
+  *attr = snow_attr[y][x];
+  return 1;
+}
+
+void
+display_snow_latch_first( int x, int y, libspectrum_byte *data,
+                          libspectrum_byte *attr )
+{
+  int index = ( y + DISPLAY_BORDER_HEIGHT ) * DISPLAY_SCREEN_WIDTH_COLS +
+              x + DISPLAY_BORDER_WIDTH_COLS;
+  /* The even fetch precedes the duplicate refresh, inside this same M1.
+     No CPU write occurs between them. Commit through that first chunk so
+     its latched bytes, not a later RAM read, supply the second chunk. Use
+     fetch coordinates: IRQ/NMI observation precedes advancing global time. */
+  if( y > critical_region_y ||
+      ( y == critical_region_y && x >= critical_region_x ) )
+    copy_critical_region( x + 1, y );
+  *data = display_last_screen[index] & 0xff;
+  *attr = ( display_last_screen[index] >> 8 ) & 0xff;
+}
+
+static void
+snow_expire( void )
+{
+  size_t y;
+  if( !snow_present ) return;
+  for( y = 0; y < DISPLAY_HEIGHT; y++ ) {
+    display_maybe_dirty[y] |= snow_mask[y];
+    snow_mask[y] = 0;
+  }
+  snow_present = 0;
+}
+
+void
+display_snow_reset( void )
+{
+  snow_expire();
+  critical_region_x = critical_region_y = 0;
+  display_cached_beam_tstates = (libspectrum_dword)-1;
+}
+
+void
 display_get_beam_position( int *x, int *y )
 {
   if( tstates < machine_current->line_times[ 0 ] ) {
@@ -382,6 +454,7 @@ display_dirty_init( void )
 {
   display_all_dirty = ( (libspectrum_qword)1 <<
                         DISPLAY_SCREEN_WIDTH_COLS ) - 1;
+  display_snow_reset();
 }
 
 void
@@ -390,6 +463,7 @@ display_dirty_frame_begin( void )
   /* Machine timing may have changed on reset. */
   display_cached_beam_tstates = ( libspectrum_dword ) - 1;
   copy_critical_region( DISPLAY_WIDTH_COLS, DISPLAY_HEIGHT - 1 );
+  snow_expire();
   critical_region_x = critical_region_y = 0;
 }
 

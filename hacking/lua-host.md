@@ -152,7 +152,9 @@ the interface, and saving one while it is active reports major information loss.
 
 `trace_snow(path, limit)` explicitly authorises overwriting a CSV at `path`.
 It observes eligible refresh ranges on 16K/48K/128K/+2 without changing the
-CPU, screen RAM or rendering. `limit` defaults to 100000, range 1..1000000.
+CPU, screen RAM or rendering. Snow rendering itself is enabled by default on
+those machines; starting/stopping a trace does not control it.
+`limit` defaults to 100000, range 1..1000000.
 A second concurrent trace is rejected. Stop before starting another trace:
 
 ```lua

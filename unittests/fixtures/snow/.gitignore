@@ -2,4 +2,5 @@
 /programs/
 /baseline-output/
 /refresh-output/
+/rendering-output/
 __pycache__/

@@ -62,8 +62,10 @@ typedef struct ula_snow_refresh {
 } ula_snow_refresh;
 
 typedef void (*ula_snow_observer)( const ula_snow_refresh *refresh, void *user );
-/* Enables the CPU's diagnostic observation path; unchanged during a core turn. */
-extern int ula_snow_observer_active;
+/* Rendering or diagnostics need refreshes. Reset selects default-on rendering
+   for supported machines; registering/stopping diagnostics cannot disable it. */
+extern int ula_snow_active;
+void ula_snow_reset( void );
 void ula_snow_set_observer( ula_snow_observer observer, void *user );
 void ula_snow_observe( libspectrum_dword time, libspectrum_byte i,
                        libspectrum_byte r, libspectrum_word pc,

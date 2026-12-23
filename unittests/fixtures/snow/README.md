@@ -175,7 +175,7 @@ All ten scenarios and all ten snapshot-based performance runs completed. Exact
 rendered bitmap agreement with hardware remains the later qualification task;
 these baseline images deliberately contain Fuse's existing, snow-free rendering.
 
-## Refresh-hook qualification (no rendering changes)
+## Refresh-hook qualification
 
 After capturing the pre-hook baselines, run:
 
@@ -200,3 +200,25 @@ or a new hardware duplicate-byte oracle. Do not use them to overwrite the
 independent photographic expectations. Hardware timing variants remain unknown.
 The same CSVs have been checked byte-for-byte in normal and small-memory core
 builds. Full field/time conventions are documented in `hacking/ula-snow.md`.
+
+## Functional rendering checks
+
+```sh
+python3 unittests/fixtures/snow/rendering.py ./fuse-lua ./roms \
+  --reference-executable /path/to/pre-rendering/fuse-lua
+```
+
+Uses the retained, checksum-verified early/late Snow Hold snapshots. Results go
+under ignored `rendering-output/` (override with `--output`). Tests verify that
+starting and stopping tracing does not control visible snow, and that exiting
+with Space, clean SZX reload, soft reset and machine switching clear stale
+corruption. With an optional pre-rendering executable, active CPU/settings/SZX
+bytes must match it while PNGs differ; clean images must converge exactly to it.
+Without that reference the lifecycle runs are execution/state smoke checks,
+not clean-pixel comparisons. The reference supplies a no-snow functional control,
+NOT a hardware golden.
+
+The original baseline images and photographic expectations are not rewritten.
+An unchanged ULA128 retained-stage PNG is not a success/failure oracle: at that
+stage its captured eligible refreshes currently produce zero classified hits.
+Fixture-stage and hardware pixel qualification are still required separately.

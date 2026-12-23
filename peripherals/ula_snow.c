@@ -13,7 +13,8 @@
 #include "machine.h"
 #include "memory_pages.h"
 
-int ula_snow_observer_active;
+int ula_snow_active;
+static int render_active;
 static ula_snow_observer refresh_observer;
 static void *refresh_user;
 
@@ -22,7 +23,21 @@ ula_snow_set_observer( ula_snow_observer observer, void *user )
 {
   refresh_observer = observer;
   refresh_user = user;
-  ula_snow_observer_active = observer != NULL;
+  ula_snow_active = render_active || observer != NULL;
+}
+
+void
+ula_snow_reset( void )
+{
+  display_snow_reset();
+  switch( machine_current->machine ) {
+  case LIBSPECTRUM_MACHINE_16: case LIBSPECTRUM_MACHINE_48:
+  case LIBSPECTRUM_MACHINE_128: case LIBSPECTRUM_MACHINE_PLUS2:
+    render_active = 1;
+    break;
+  default: render_active = 0; break;
+  }
+  ula_snow_active = render_active || refresh_observer != NULL;
 }
 
 void
@@ -31,8 +46,9 @@ ula_snow_observe( libspectrum_dword time, libspectrum_byte i,
 {
   ula_snow_refresh refresh;
   const memory_page *mapping;
+  libspectrum_byte data, attr;
 
-  if( !refresh_observer ) return;
+  if( !render_active && !refresh_observer ) return;
   switch( machine_current->machine ) {
   case LIBSPECTRUM_MACHINE_16: case LIBSPECTRUM_MACHINE_48:
   case LIBSPECTRUM_MACHINE_128: case LIBSPECTRUM_MACHINE_PLUS2:
@@ -54,7 +70,17 @@ ula_snow_observe( libspectrum_dword time, libspectrum_byte i,
   refresh.context.refresh_contended = mapping->contended;
   refresh.context.screen_page = memory_current_screen;
   refresh.fetch = ula_snow_classify( &refresh.context, time, i, r );
-  refresh_observer( &refresh, refresh_user );
+  if( render_active && refresh.fetch.effect != ULA_SNOW_NONE ) {
+    if( refresh.fetch.effect == ULA_SNOW_REPLACE ) {
+      data = RAM[refresh.fetch.page][refresh.fetch.pixel_offset];
+      attr = RAM[refresh.fetch.page][refresh.fetch.attr_offset];
+    } else {
+      display_snow_latch_first( refresh.fetch.column - 1, refresh.fetch.line,
+                                &data, &attr );
+    }
+    display_snow_set_chunk( refresh.fetch.column, refresh.fetch.line, data, attr );
+  }
+  if( refresh_observer ) refresh_observer( &refresh, refresh_user );
 }
 
 ula_snow_fetch

@@ -43,6 +43,7 @@
 #include "module.h"
 #include "movie.h"
 #include "peripherals/ula.h"
+#include "peripherals/ula_snow.h"
 #include "peripherals/dck.h"
 #include "pokefinder/pokefinder.h"
 #include "pokefinder/pokemem.h"
@@ -572,6 +573,10 @@ machine_reset_from_snapshot( int hard_reset, libspectrum_snap *snap )
   module_reset( hard_reset, snap );
 
   error = machine_current->memory_map(); if( error ) return error;
+
+  /* Drop in-flight fetches only after the snapshot and its mapping are set.
+     Keep the last rendered image available to movie/capture readers. */
+  ula_snow_reset();
 
   /* Set up the contention array */
   for( i = 0; i < machine_current->timings.tstates_per_frame; i++ ) {

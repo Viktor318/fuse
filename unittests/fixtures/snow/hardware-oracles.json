@@ -1,0 +1,134 @@
+{
+  "schema": 1,
+  "source_url": "https://spectrumcomputing.co.uk/forums/viewtopic.php?t=16492&view=print",
+  "coordinate_convention": "Source pixel coordinates; quad maps destination boundary (0,0),(256,0),(256,192),(0,192). Approximate CRT boundary, not calibrated pixel geometry.",
+  "photographs": [
+    {
+      "attachment": 6190,
+      "filename": "snowhold_48K.jpg",
+      "url": "https://spectrumcomputing.co.uk/forums/download/file.php?id=6190",
+      "sha256": "afecacba8ecdd569f4557c96f649e1b2f143a9515730d7ce9d8ffd8bbb21f0b3",
+      "bytes": 129596,
+      "dimensions": [
+        849,
+        652
+      ],
+      "contributor": "Alessandro",
+      "machine": "48K Issue 3, Ferranti ULA; composite mod to SCART",
+      "test_version": "Snow Hold; exact binary not authenticated",
+      "timing_variant": "unknown",
+      "redistribution_permission": "not established; do not commit image",
+      "role": "primary",
+      "active_quad_tl_tr_br_bl": [
+        [
+          70,
+          104
+        ],
+        [
+          755,
+          102
+        ],
+        [
+          740,
+          554
+        ],
+        [
+          92,
+          572
+        ]
+      ],
+      "geometry_uncertainty_logical_pixels": 2
+    },
+    {
+      "attachment": 6191,
+      "filename": "snowhold_ur-spectrum.jpg",
+      "url": "https://spectrumcomputing.co.uk/forums/download/file.php?id=6191",
+      "sha256": "7762af5639b9d03ecdce2669bd6f07610d4a36b79d10c7842ec2e36e53b7b0e7",
+      "bytes": 104077,
+      "dimensions": [
+        763,
+        579
+      ],
+      "contributor": "Alessandro",
+      "machine": "48K Issue 3, recreated ULA; composite mod to SCART",
+      "test_version": "Snow Hold; exact binary not authenticated",
+      "timing_variant": "unknown",
+      "redistribution_permission": "not established; do not commit image",
+      "role": "primary",
+      "active_quad_tl_tr_br_bl": [
+        [
+          61,
+          92
+        ],
+        [
+          668,
+          96
+        ],
+        [
+          652,
+          499
+        ],
+        [
+          73,
+          516
+        ]
+      ],
+      "geometry_uncertainty_logical_pixels": 2
+    },
+    {
+      "attachment": 6192,
+      "filename": "snowhold_128.jpg",
+      "url": "https://spectrumcomputing.co.uk/forums/download/file.php?id=6192",
+      "sha256": "1485c1102168b7070041f7cb383e7e450f1d71217c06058817c135c51f7f913f",
+      "bytes": 140479,
+      "dimensions": [
+        867,
+        574
+      ],
+      "contributor": "Alessandro",
+      "machine": "128K; RGB to SCART to HDMI through ODV-GBS",
+      "test_version": "Snow Hold; exact binary not authenticated",
+      "timing_variant": "unknown",
+      "redistribution_permission": "not established; do not commit image",
+      "role": "observational",
+      "active_quad_tl_tr_br_bl": [
+        [
+          116,
+          51
+        ],
+        [
+          745,
+          50
+        ],
+        [
+          720,
+          503
+        ],
+        [
+          145,
+          519
+        ]
+      ],
+      "geometry_uncertainty_logical_pixels": 2
+    },
+    {
+      "attachment": 6268,
+      "filename": "IMG_20250527_182431.jpg",
+      "url": "https://spectrumcomputing.co.uk/forums/download/file.php?id=6268",
+      "sha256": "6467fb314f6bb68225de0b458232f0a26445603680e3396a23e588e78e5de94a",
+      "bytes": 785158,
+      "dimensions": [
+        4000,
+        3000
+      ],
+      "contributor": "ZXDunny (reposted from Speccy Discord; photographer unknown)",
+      "machine": "48K Issue 3",
+      "test_version": "unknown; do not equate with supplied Snow Hold",
+      "timing_variant": "unknown",
+      "redistribution_permission": "not established; do not commit image",
+      "role": "excluded-unidentified-test",
+      "active_quad_tl_tr_br_bl": null,
+      "geometry_uncertainty_logical_pixels": null
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "status": "Independent photographic observations, not emulator-generated goldens",
+  "coordinate_system": "256x192 active display; zero-based 8-pixel columns",
+  "uncertainties": {
+    "geometry_logical_pixels": 2,
+    "crt_effects": "Perspective fit does not remove CRT barrel distortion, scanlines, motion or analogue ringing",
+    "rgb": "Do not compare exact RGB values or infer palette amplitudes from photographs",
+    "timing_variant": "Unknown for every reference; never assign from visual match alone without stating inference",
+    "test_binary": "Thread names Snow Hold but does not authenticate the exact TAP used for each photograph"
+  },
+  "references": [
+    {
+      "attachment": 6190,
+      "role": "primary qualitative spatial oracle, 48K Ferranti",
+      "coloured_band_count": 12,
+      "nominal_band_period_lines": 16,
+      "nominal_band_height_lines": 8,
+      "band_geometry_status": "Photographic count and approximately equal band/gap heights; exact 8/16 line interpretation corroborated by supplied assembly, not independently resolved by photo",
+      "gap_corruption_columns": [0, 14, 28],
+      "gap_corruption_horizontal_intervals": [[0, 8], [112, 120], [224, 232]],
+      "column_uncertainty": "Approximately one character wide; allow 2 logical pixels either side of boundaries, not a different column pattern",
+      "vertical_extent": "All twelve bands and intervening dark gaps, continuing into final dark interval; exact first/last scanline unresolved",
+      "ordinary_gap_regions": "Away from the three streaks, central portions of alternating gaps remain dark",
+      "colour": "Repeated red, magenta/purple, green and cyan areas with narrow bright pixel traces; predominantly cyan/white fine horizontal strokes in gap corruption",
+      "duplication": "No independent byte-for-byte duplication verdict possible from this photograph; do not derive duplicate-fetch correctness from streak locations alone"
+    },
+    {
+      "attachment": 6191,
+      "role": "independent recreated-ULA comparison, not interchangeable with Ferranti pixel oracle",
+      "coloured_band_count": 12,
+      "gap_corruption_columns": [0, 14, 28],
+      "gap_corruption_horizontal_intervals": [[0, 8], [112, 120], [224, 232]],
+      "vertical_extent": "All twelve bands and intervening gaps, continuing into final dark interval",
+      "colour": "Same broad band and streak geometry as 6190; lower apparent saturation, with contributor warning that photograph exaggerates desaturation",
+      "duplication": "Unresolved; photograph unsuitable for asserting identical adjacent byte values"
+    },
+    {
+      "attachment": 6192,
+      "role": "128K observational oracle; supplied Snow Hold timing code targets 48K",
+      "coloured_band_count": 12,
+      "gap_corruption_columns": [2, 10, 16, 28],
+      "gap_corruption_horizontal_intervals": [[16, 24], [80, 88], [128, 136], [224, 232]],
+      "vertical_extent": "Four principal streaks through most of display below first band; first band and bottom region have additional horizontal marks",
+      "colour": "Red, magenta/purple, green and cyan bands; streaks include cyan/white and red strokes",
+      "duplication": "Not independently identifiable from photo; cannot equate four visible streaks with four snow rather than duplicate events"
+    },
+    {
+      "attachment": 6268,
+      "role": "excluded pending test identification and active-area calibration",
+      "observed_coloured_band_count": 3,
+      "observed_streaks_per_band": 2,
+      "vertical_extent": "Short fine-striped tails below each coloured band, not a continuous full-height pattern",
+      "test_version": "Unknown. Archive gives no v1/v2 mapping, source, loading procedure or TAP hash for this photograph",
+      "active_area": "Not identifiable from bright pattern alone; do not stretch the three-band bounding box to 256x192",
+      "duplication": "Unresolved",
+      "use": "Context only; no automated emulator pass/fail from this image"
+    }
+  ]
+}

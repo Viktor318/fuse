@@ -32,6 +32,7 @@ libfuse_la_SOURCES += \
                 peripherals/speccyboot.c \
                 peripherals/spectranet.c \
                 peripherals/ula.c \
+                peripherals/ula_snow.c \
                 peripherals/usource.c \
                 peripherals/ttx2000s.c \
                 peripherals/sound/ay.c \
@@ -88,6 +89,7 @@ noinst_HEADERS += \
                   peripherals/speccyboot.h \
                   peripherals/spectranet.h \
                   peripherals/ula.h \
+                  peripherals/ula_snow.h \
                   peripherals/usource.h \
                   peripherals/ttx2000s.h \
                   peripherals/sound/ay.h \

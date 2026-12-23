@@ -20,7 +20,8 @@
 ##
 ## E-mail: philip-fuse@shadowmagic.org.uk
 
-libfuse_la_SOURCES += unittests/helpers.c unittests/floatingbus.c
+libfuse_la_SOURCES += unittests/helpers.c unittests/floatingbus.c \
+  unittests/ula_snow.c
 noinst_HEADERS += unittests/helpers.h
 EXTRA_DIST += unittests/fixtures/floatingbus/README.md
 

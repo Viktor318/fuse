@@ -5568,6 +5568,7 @@ unittests_run( void )
   int r = 0;
   libspectrum_machine saved = machine_current->machine;
 
+  r += ula_snow_unittest();
   r += contention_test();
   r += floating_bus_test();
   /* The general suite includes 48K ROM fixtures and synthetic clock rewinds.

@@ -1,8 +1,9 @@
 # ULA snow collision model
 
-`peripherals/ula_snow.c` is a pure classifier, not yet connected to Z80 fetches
-or the display. It changes no CPU state, RAM, timings, events or frame contents.
-It is deliberately separate from the later refresh-hook and rendering work.
+`ula_snow_classify()` remains a pure classifier. `ula_snow_observe()` now adapts
+real Z80 refreshes to it when an optional diagnostic observer is active. Neither
+changes CPU state, RAM, timings, events or frame contents. Rendering is not yet
+connected.
 
 ## Time convention
 
@@ -123,3 +124,96 @@ The test oracle is independent **code**, but intentionally tests the same
 published hardware hypothesis. Passing it does not establish unmeasured silicon
 behaviour, interrupt/HALT refresh waveforms, frontend rendering, floating-bus
 changes, or physical 128K instability. Those are not silently claimed here.
+
+## Real-core observation (before rendering)
+
+`Z80_OBSERVE_REFRESH` observes without incrementing R, adding waits or creating
+events. Ordinary M1/HALT use actual end minus one. Prefix M1s are observed after
+the existing R increment; DD/FD-CB's displacement and final opcode are ordinary
+reads, not extra M1s. DD/FD fallback decodes an already-observed opcode, so its
+jump to `end_opcode` must bypass the observer. The computed-goto check list has a
+separate optional `snow_refresh` check; placing code merely before the label
+would silently skip ordinary fetches in the threaded dispatch configuration.
+
+Interrupt acknowledgement includes two inserted waits: its refresh T4 starts at
+entry+5. NMI's refresh T4 starts at entry+3, before its additional internal state.
+These observations do not change existing entry cycles, stack accesses or RZX
+instruction offsets. IRQ/NMI `pc` is the resumed/return PC, not a memory-supplied
+opcode address. R is canonicalised from the low seven counting bits and R7.
+
+The owner-thread `ula_snow_set_observer()` callback borrows a complete record of
+current refresh mapping, timing and classification. It must not execute or mutate
+the emulator, and its registration may only change between core turns. No trace
+is active by default. The GNU threaded dispatch skips the primary observation
+block entirely while inactive, prefix/interrupt hooks check the active flag,
+and no mapping lookup or classifier call occurs. When active, I's bit6 rejects
+uninteresting refresh ranges cheaply, but is rechecked dynamically: `LD I,A`
+can enter the eligible range during the same core turn. CORETEST compiles out
+all observation/check-list references and has no new module link dependency.
+
+`unittests/ula_snow_refresh.c` exercises actual CPU instructions, both early/late
+variants, fast and contended opcode locations, CB/ED/DD/FD, repeated/mixed and
+ignored prefixes, DD/FD-CB, repeated HALT, LD I/A/R ordering and R7 wrap, all
+interrupt modes, NMI, RAM mapping versus ROM overlays, 128K odd/even banks,
+16K/+2 support and +3 rejection. It checks refresh counts/timestamps, total
+cycles, R and unchanged RZX offsets. Tests also run with `--enable-smallmem`;
+Snow Hold CSVs are byte-identical in both decoder configurations.
+
+Existing HALT bookkeeping retains the PC at the HALT opcode for repeated fetches,
+where hardware presents the following address. The diagnostic PC reports that
+existing core fetch PC; within-page HALT refresh timing/counts are covered, but
+opcode-address contention at a RAM boundary remains a separate pre-existing
+core issue. Do not interpret this work as correcting that boundary behaviour.
+
+## Lua diagnostic capture
+
+```lua
+fuse.trace_snow("/absolute/output/refresh.csv", 100000)
+fuse.run { frames = 3 }
+local written, dropped = fuse.stop_snow_trace()
+fuse.expect(written > 0 and dropped == 0, "incomplete trace")
+```
+
+The explicit path authorises overwrite; a second active trace is rejected before
+opening another file. The limit is 1..1000000 records (default 100000). The CSV
+contains eligible-range refreshes on supported machines, including noncollision
+phases, with sequence, frame-local time, PC, I, R, cycle, machine, refresh page,
+contention flag, screen page, effect and source offsets/page. Cycle values are
+0=M1, 1=IRQ, 2=NMI, 3=repeated HALT; effects are 0=none, 1=replace, 2=duplicate.
+None-effect display fields are zero, not a pixel 0 collision. Time can rewind on
+frame transitions, reset, snapshot load or machine selection; sequence is a
+record index, not a frame count. The model is not a full Z80 bus trace.
+
+Files are closed automatically on script return/error, with write/close failures
+reported as errors. Automatic cleanup does not assert completeness; qualified
+runs must explicitly stop and inspect dropped records. Capture is disabled at
+shutdown. These CSVs are explicit diagnostic outputs, not PNG/PCM entries in the
+standard result artifact map. Lua tests cover bounds, invalid paths, duplicate
+start, automatic close, R ordering and identical CPU state with tracing enabled
+or disabled, including RZX recording/playback with contended I.
+
+`unittests/fixtures/snow/refresh_traces.py` uses authenticated Snow Hold bytes and
+retained baseline snapshots. It reconstructs the loop's 33 M1s per 224-T-state row
+from the supplied assembly, including five prefixed LD IX,0 and the LD A,R pair.
+Over three complete active displays each variant produced 29094 observed
+refreshes overall, with all 192*33*3 loop refreshes matching time, opcode PC and R.
+Independent fetch-event enumeration predicts:
+
+| Variant | Replacement columns | Duplicate target columns |
+| --- | --- | --- |
+| Early | 0,14,28 | 11,25 |
+| Late | 12,26 | 9,23 |
+
+Each listed column occurs 576 times (192 lines x 3 frames). The early replacement
+pattern agrees with both 48K photographs. Duplicate columns and the late pattern
+are model/assembly predictions, not new independently measured hardware facts.
+The photographed machines' timing variants remain unclassified; full rendered
+hardware comparison is still later work.
+
+A paired five-repeat, 50000-frame snapshot replay against a saved pre-hook
+83ab8fb5 executable measured median ratios after/before: fast I=$3F 1.020,
+fast I=$40 0.997, contended I=$3F 0.967, contended I=$40 0.992. CPU states matched exactly. Process timing includes startup
+and is host/layout sensitive, so these are observations, not a guarantee of zero
+cost. The initial per-refresh out-of-line disabled path was measurably slower and
+was replaced by the optional threaded check. Rendering will require its own
+active path and fresh performance qualification.

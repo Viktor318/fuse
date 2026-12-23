@@ -21,9 +21,17 @@
 ## E-mail: philip-fuse@shadowmagic.org.uk
 
 libfuse_la_SOURCES += unittests/helpers.c unittests/floatingbus.c \
-  unittests/ula_snow.c
+  unittests/ula_snow.c unittests/ula_snow_refresh.c
 noinst_HEADERS += unittests/helpers.h
-EXTRA_DIST += unittests/fixtures/floatingbus/README.md
+EXTRA_DIST += unittests/fixtures/floatingbus/README.md \
+  unittests/fixtures/snow/README.md \
+  unittests/fixtures/snow/programs.json \
+  unittests/fixtures/snow/baselines.py \
+  unittests/fixtures/snow/refresh_traces.py \
+  unittests/fixtures/snow/hardware-oracles.json \
+  unittests/fixtures/snow/expectations.json \
+  unittests/fixtures/snow/hardware_oracles.py \
+  unittests/fixtures/snow/test_hardware_oracles.py
 
 LIFECYCLE_CHECK_TARGETS = check-startup-manager
 if ENABLE_AUTOMATION

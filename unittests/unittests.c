@@ -5576,6 +5576,7 @@ unittests_run( void )
      retained-bus tests below exercise all ASIC models with explicit lifecycle
      transitions rather than treating those synthetic clocks as real cycles. */
   if( machine_select( LIBSPECTRUM_MACHINE_48 ) ) return r + 1;
+  r += ula_snow_refresh_unittest();
   r += rzx_post_interrupt_autosave_test();
   r += rzx_retrigger_autosave_test();
   r += loader_unittest();

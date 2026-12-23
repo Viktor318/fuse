@@ -17,6 +17,7 @@
 */
 
 #include "config.h"
+#include <errno.h>
 #include <limits.h>
 #include <string.h>
 #include <lauxlib.h>
@@ -27,6 +28,7 @@
 #include "fuse-host-media.h"
 #include "fuse-host-settings.h"
 #include "host-services.h"
+#include "peripherals/ula_snow.h"
 
 static int
 key( lua_State *L )
@@ -369,6 +371,81 @@ stop_rzx( lua_State *L )
   return 0;
 }
 
+static void
+snow_trace_record( const ula_snow_refresh *refresh, void *user )
+{
+  lua_host *h = user;
+  const ula_snow_fetch *f = &refresh->fetch;
+  if( h->snow_trace_error ) return;
+  if( h->snow_trace_count == h->snow_trace_limit ) {
+    if( h->snow_trace_dropped < (unsigned long)LUA_MAXINTEGER )
+      h->snow_trace_dropped++;
+    return;
+  }
+  h->snow_trace_count++;
+  if( fprintf( h->snow_trace,
+      "%lu,%u,%u,%u,%u,%d,%d,%d,%d,%d,%d,%u,%u,%u,%u,%d\n",
+      h->snow_trace_count, (unsigned int)refresh->time, refresh->pc,
+      refresh->i, refresh->r, refresh->cycle, refresh->context.machine,
+      refresh->context.refresh_page, refresh->context.refresh_contended,
+      refresh->context.screen_page, f->effect, f->line, f->column,
+      f->pixel_offset, f->attr_offset, f->page ) < 0 ) h->snow_trace_error = 1;
+}
+
+int
+lua_host_stop_snow_trace( lua_host *h )
+{
+  int error = h->snow_trace_error;
+  if( !h->snow_trace ) return 0;
+  ula_snow_set_observer( NULL, NULL );
+  if( fclose( h->snow_trace ) ) error = 1;
+  h->snow_trace = NULL;
+  return error;
+}
+
+static int
+trace_snow( lua_State *L )
+{
+  lua_host *h = lua_host_context( L );
+  size_t length;
+  const char *path;
+  lua_Integer limit;
+  luaL_checktype( L, 1, LUA_TSTRING );
+  path = luaL_checklstring( L, 1, &length );
+  limit = lua_isnoneornil( L, 2 ) ? 100000 : luaL_checkinteger( L, 2 );
+  lua_host_require_ready( L );
+  if( !length || length >= 4096 || strlen( path ) != length ||
+      limit < 1 || limit > 1000000 )
+    return lua_host_fail( L, "trace path invalid or limit outside 1..1000000" );
+  if( h->snow_trace ) return lua_host_fail( L, "snow trace already active" );
+  h->snow_trace = fopen( path, "w" );
+  if( !h->snow_trace ) return luaL_error( L, "cannot open snow trace %s: %s",
+                                        path, strerror( errno ) );
+  h->snow_trace_count = h->snow_trace_dropped = 0;
+  h->snow_trace_limit = limit;
+  h->snow_trace_error = 0;
+  if( fprintf( h->snow_trace, "sequence,time,pc,i,r,cycle,machine,refresh_page,"
+               "contended,screen,effect,line,column,pixel,attr,page\n" ) < 0 ) {
+    h->snow_trace_error = 1;
+    lua_host_stop_snow_trace( h );
+    return lua_host_fail( L, "cannot write snow trace header" );
+  }
+  ula_snow_set_observer( snow_trace_record, h );
+  return 0;
+}
+
+static int
+stop_snow_trace( lua_State *L )
+{
+  lua_host *h = lua_host_context( L );
+  lua_host_require_ready( L );
+  if( lua_host_stop_snow_trace( h ) )
+    return lua_host_fail( L, "cannot finalize snow trace" );
+  lua_pushinteger( L, h->snow_trace_count );
+  lua_pushinteger( L, h->snow_trace_dropped );
+  return 2;
+}
+
 static const luaL_Reg bindings[] = {
   {"start", lua_host_start}, {"run", lua_host_run}, {"key", key},
   {"release_all", release_all},
@@ -381,7 +458,8 @@ static const luaL_Reg bindings[] = {
   {"tape_play", tape_play},
   {"tape_stop", tape_stop}, {"tape_rewind", tape_rewind}, {"reset", reset},
   {"machine", machine}, {"settings", settings}, {"record_rzx", record_rzx},
-  {"save_snapshot", save_snapshot}, {NULL, NULL}
+  {"save_snapshot", save_snapshot}, {"trace_snow", trace_snow},
+  {"stop_snow_trace", stop_snow_trace}, {NULL, NULL}
 };
 void
 lua_host_libraries( lua_State *L, lua_host *h, int argc, char **argv )

@@ -26,6 +26,7 @@
 
 int unittests_run( void );
 int ula_snow_unittest( void );
+int ula_snow_refresh_unittest( void );
 int floatingbus_differential_unittest( void );
 int floatingbus_original_unittest( void );
 int floatingbus_visual_unittest( void );

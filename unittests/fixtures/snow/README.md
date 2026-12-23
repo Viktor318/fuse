@@ -174,3 +174,29 @@ Initial pre-snow runs used Fuse commit `cf229617` with the Lua/null UI build.
 All ten scenarios and all ten snapshot-based performance runs completed. Exact
 rendered bitmap agreement with hardware remains the later qualification task;
 these baseline images deliberately contain Fuse's existing, snow-free rendering.
+
+## Refresh-hook qualification (no rendering changes)
+
+After capturing the pre-hook baselines, run:
+
+```sh
+python3 unittests/fixtures/snow/refresh_traces.py ./fuse-lua ./roms
+```
+
+The optional Snow Hold TAP and retained baseline snapshots are authenticated
+before use. Missing inputs skip; changed bytes fail. `--snapshots` chooses the
+baseline directory and `--output` selects evidence (default ignored
+`refresh-output/`). The runner captures three frames after two settling frames
+and checks every active-loop M1's timestamp, opcode address and R against the
+supplied assembly: 33 refreshes per 224-T-state row, including prefix fetches.
+Both variants retain CSV, Lua, result JSON and an aggregate `analysis.json`.
+Truncation is an assertion failure, not a qualified partial trace.
+
+Early replacement columns are 0, 14, 28, matching the qualitative photographs;
+late replacement columns are 12, 26. Predicted duplicate targets are 11, 25
+(early) and 9, 23 (late). Each listed column occurs 576 times over three active
+displays. These are classifier/assembly predictions, not rendered confirmation
+or a new hardware duplicate-byte oracle. Do not use them to overwrite the
+independent photographic expectations. Hardware timing variants remain unknown.
+The same CSVs have been checked byte-for-byte in normal and small-memory core
+builds. Full field/time conventions are documented in `hacking/ula-snow.md`.

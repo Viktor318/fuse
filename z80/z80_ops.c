@@ -396,6 +396,18 @@ z80_do_opcodes_until( const libspectrum_dword *stop_tstates,
 
     END_CHECK
 
+#ifndef CORETEST
+    CHECK( snow_refresh, ula_snow_observer_active )
+
+    /* DD/FD fallback jumps directly to end_opcode to decode an already
+       observed fetch. Do not observe that same M1 twice. The computed-goto
+       path skips this entire block while diagnostics are disabled. */
+    Z80_OBSERVE_REFRESH( tstates - 1, R + 1, PC,
+                         z80.halted ? ULA_SNOW_HALT : ULA_SNOW_M1 );
+
+    END_CHECK
+#endif
+
   end_opcode:
     PC++; R++;
     last_Q = Q; /* keep Q value from previous opcode for SCF and CCF */

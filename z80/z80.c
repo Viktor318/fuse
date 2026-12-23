@@ -227,6 +227,9 @@ z80_interrupt( void )
     IFF1=IFF2=0;
     R++; rzx_instructions_offset--;
 
+    /* Interrupt acknowledge inserts two wait states before refresh. T4
+       therefore starts five T-states into this seven-T-state entry. */
+    Z80_OBSERVE_REFRESH( tstates + 5, R, PC, ULA_SNOW_IRQ );
     tstates += 7; /* Longer than usual M1 cycle */
 
     writebyte( --SP, PCH ); writebyte( --SP, PCL );
@@ -280,7 +283,10 @@ z80_nmi( libspectrum_dword ts, int type, void *user_data )
   if( z80.halted ) { PC++; z80.halted = 0; }
 
   IFF1 = 0;
-  R++; tstates += 5;
+  R++;
+  /* NMI has the ordinary refresh T4 followed by one extra internal T-state. */
+  Z80_OBSERVE_REFRESH( tstates + 3, R, PC, ULA_SNOW_NMI );
+  tstates += 5;
 
   writebyte( --SP, PCH ); writebyte( --SP, PCL );
 

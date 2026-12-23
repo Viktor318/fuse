@@ -111,6 +111,7 @@ Other operations:
 | `insert_nemoide(unit, path)`, `eject_nemoide(unit)`, `commit_nemoide(unit)` | Insert, eject or explicitly commit an HDF; unit is `master` or `slave` |
 | `nemoide_info(unit)` | Return `{active=boolean, backing_name=string or nil}` for a NemoIDE drive |
 | `record_rzx(path)`, `stop_rzx()`, `play_rzx(path)` | Recording with an embedded snapshot and replay |
+| `trace_snow(path, limit)`, `stop_snow_trace()` | Bounded diagnostic refresh CSV; stop returns written and dropped record counts |
 
 `late_timings` is a strict boolean, defaulting to `false` (early timings).
 `true` shifts the ULA timing origin by one T-state, rebuilding both scanline
@@ -146,6 +147,29 @@ replacing a dirty drive, or before the script ends: unresolved dirty-media
 operations fail, and session shutdown discards uncommitted IDE changes.
 NemoIDE is not represented in SZX or other snapshot files; opening one disables
 the interface, and saving one while it is active reports major information loss.
+
+## Refresh diagnostic traces
+
+`trace_snow(path, limit)` explicitly authorises overwriting a CSV at `path`.
+It observes eligible refresh ranges on 16K/48K/128K/+2 without changing the
+CPU, screen RAM or rendering. `limit` defaults to 100000, range 1..1000000.
+A second concurrent trace is rejected. Stop before starting another trace:
+
+```lua
+fuse.trace_snow(arg[1], 100000)
+fuse.run { frames = 3 }
+local written, dropped = fuse.stop_snow_trace()
+fuse.expect(written > 0 and dropped == 0, "incomplete refresh trace")
+```
+
+The CSV records frame-local refresh time, core PC, I/R, cycle type, resolved
+RAM mapping and predicted snow/duplicate fetches. It includes noncollision
+phases but is not a complete CPU bus trace. Files close on script return/error;
+write/close errors fail the scenario. Explicitly check dropped records for
+qualification; automatic cleanup alone does not guarantee a complete trace.
+The CSV is an explicit diagnostic output, not an entry in `result.json`'s
+standard PNG/PCM artifact map. See [ula-snow.md](ula-snow.md) for field values,
+time conventions, HALT bookkeeping caveats and the independent test workflow.
 
 ## Results and evidence
 

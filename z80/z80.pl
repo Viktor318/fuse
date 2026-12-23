@@ -1153,6 +1153,7 @@ shift
 	contend_read( PC, 4 );
 	opcode2 = readbyte_internal( PC ); PC++;
 	R++;
+        Z80_OBSERVE_REFRESH( tstates - 1, R, PC - 1, ULA_SNOW_M1 );
 #ifdef HAVE_ENOUGH_MEMORY
 	switch(opcode2) {
 shift

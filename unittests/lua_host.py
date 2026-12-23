@@ -16,6 +16,7 @@
 # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
 """End-to-end tests of the actual Lua executable and its compatibility entry."""
+import csv
 import json
 import os
 import shutil
@@ -127,6 +128,75 @@ at_loop()
                        (reselected_snapshot, False), (restored_snapshot, False)):
         data = path.read_bytes()
         assert data[:4] == b"ZXST" and bool(data[7] & 1) == late, path
+
+    snow_rom = root / "snow-refresh.rom"
+    snow_rom.write_bytes(bytes([0xf3, 0x3e, 0x40, 0xed, 0x47, 0xaf,
+                               0xed, 0x4f, 0x00, 0x76]) + bytes(16374))
+    snow_start = ('fuse.start{machine="48",rom_directory=' + json.dumps(str(roms)) +
+                  ',roms={["48.rom"]=' + json.dumps(str(snow_rom)) + '}}\n')
+    trace_path = root / "snow.csv"
+    _, clean = script("snow-no-trace", snow_start + 'fuse.run{frames=1}\n')
+    _, traced = script("snow-trace", snow_start + '''
+fuse.trace_snow(arg[1], 100000)
+fuse.run{frames=1}
+local n,d=fuse.stop_snow_trace()
+fuse.expect(n>0 and d==0)
+''', args=(trace_path,))
+    assert traced["state"] == clean["state"]
+    assert traced["settings"] == clean["settings"]
+    with trace_path.open() as stream:
+        rows = list(csv.DictReader(stream))
+    assert [int(r["r"]) for r in rows[:6]] == [5, 6, 7, 1, 2, 3]
+    assert rows[5]["cycle"] == "3"  # repeated HALT M1
+    script("snow-trace-limit", snow_start + '''
+fuse.trace_snow(arg[1], 2)
+fuse.run{frames=1}
+local n,d=fuse.stop_snow_trace()
+fuse.expect(n==2 and d>0)
+''', args=(trace_path,))
+    assert len(trace_path.read_text().splitlines()) == 3
+    script("snow-trace-auto-close", snow_start + '''
+fuse.trace_snow(arg[1], 2)
+fuse.run{frames=1}
+''', args=(trace_path,))
+    assert len(trace_path.read_text().splitlines()) == 3
+    script("snow-trace-invalid-limit", snow_start + 'fuse.trace_snow(arg[1], 0)\n',
+           args=(trace_path,), expected=1)
+    script("snow-trace-invalid-path", snow_start + 'fuse.trace_snow(arg[1])\n',
+           args=(root / 'missing' / 'snow.csv',), expected=1)
+    snow_rzx = root / "snow.rzx"
+    snow_rzx_body = '''
+fuse.record_rzx(arg[1])
+fuse.run{frames=3}
+fuse.stop_rzx()
+%s
+fuse.play_rzx(arg[1])
+fuse.expect(fuse.run{until_rzx_end=true,max_frames=20}.termination == "rzx-end")
+%s
+'''
+    _, clean = script("snow-rzx-no-trace", snow_start + snow_rzx_body % ('', ''),
+                      args=(snow_rzx, trace_path))
+    _, traced = script("snow-rzx-trace", snow_start + snow_rzx_body % (
+        'fuse.trace_snow(arg[2], 1000000)',
+        'local n,d=fuse.stop_snow_trace(); fuse.expect(n>0 and d==0)'),
+        args=(snow_rzx, trace_path))
+    assert clean["state"] == traced["state"]
+    if Path('/dev/full').exists():
+        script("snow-trace-write-error", snow_start + '''
+fuse.trace_snow("/dev/full")
+fuse.run{frames=1}
+fuse.stop_snow_trace()
+''', expected=1)
+        script("snow-trace-auto-write-error", snow_start + '''
+fuse.trace_snow("/dev/full")
+fuse.run{frames=1}
+''', expected=1)
+    second_trace = root / "not-opened.csv"
+    script("snow-trace-already-active", snow_start + '''
+fuse.trace_snow(arg[1])
+fuse.trace_snow(arg[2])
+''', args=(trace_path, second_trace), expected=1)
+    assert not second_trace.exists()
 
     whole, a = script("whole", start + 'fuse.expect(fuse.run{frames=10}.termination == "frames")\n', capture=True)
     split, b = script("split", start + 'fuse.run{frames=5}; fuse.run{frames=5}\n', capture=True)

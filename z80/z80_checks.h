@@ -27,4 +27,7 @@ SETUP_CHECK( spectranet_unpage, spectranet_available )
 SETUP_CHECK( z80_iff2_read, z80.iff2_read )
 SETUP_CHECK( didaktik80snap, didaktik80_snap )
 SETUP_CHECK( svg_capture, svg_capture_active )
+#ifndef CORETEST
+SETUP_CHECK( snow_refresh, ula_snow_observer_active )
+#endif
 SETUP_NEXT( end_opcode )

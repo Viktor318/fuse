@@ -9,6 +9,53 @@
 #include "config.h"
 
 #include "ula_snow.h"
+#include "display.h"
+#include "machine.h"
+#include "memory_pages.h"
+
+int ula_snow_observer_active;
+static ula_snow_observer refresh_observer;
+static void *refresh_user;
+
+void
+ula_snow_set_observer( ula_snow_observer observer, void *user )
+{
+  refresh_observer = observer;
+  refresh_user = user;
+  ula_snow_observer_active = observer != NULL;
+}
+
+void
+ula_snow_observe( libspectrum_dword time, libspectrum_byte i,
+                  libspectrum_byte r, libspectrum_word pc, ula_snow_cycle cycle )
+{
+  ula_snow_refresh refresh;
+  const memory_page *mapping;
+
+  if( !refresh_observer ) return;
+  switch( machine_current->machine ) {
+  case LIBSPECTRUM_MACHINE_16: case LIBSPECTRUM_MACHINE_48:
+  case LIBSPECTRUM_MACHINE_128: case LIBSPECTRUM_MACHINE_PLUS2:
+    break;
+  default: return;
+  }
+  mapping = &memory_map_read[( (unsigned int)i << 8 ) >>
+                             MEMORY_PAGE_SIZE_LOGARITHM];
+  refresh.time = time; refresh.pc = pc; refresh.i = i; refresh.r = r;
+  refresh.cycle = cycle;
+  refresh.context.machine = machine_current->machine;
+  refresh.context.screen_start =
+    machine_current->line_times[DISPLAY_BORDER_HEIGHT] +
+    4 * DISPLAY_BORDER_WIDTH_COLS;
+  refresh.context.line_length = machine_current->timings.tstates_per_line;
+  refresh.context.frame_length = machine_current->timings.tstates_per_frame;
+  refresh.context.refresh_page = mapping->source == memory_source_ram ?
+                                 mapping->page_num : -1;
+  refresh.context.refresh_contended = mapping->contended;
+  refresh.context.screen_page = memory_current_screen;
+  refresh.fetch = ula_snow_classify( &refresh.context, time, i, r );
+  refresh_observer( &refresh, refresh_user );
+}
 
 ula_snow_fetch
 ula_snow_classify( const ula_snow_context *context, libspectrum_dword time,

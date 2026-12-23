@@ -46,4 +46,27 @@ ula_snow_fetch ula_snow_classify( const ula_snow_context *context,
                                 libspectrum_dword time,
                                 libspectrum_byte i, libspectrum_byte r );
 
+/* Owner-thread diagnostic observer. The borrowed record is valid only during
+   the callback; it must not execute/reset/page the emulator. NULL disables. */
+typedef enum ula_snow_cycle {
+  ULA_SNOW_M1, ULA_SNOW_IRQ, ULA_SNOW_NMI, ULA_SNOW_HALT
+} ula_snow_cycle;
+
+typedef struct ula_snow_refresh {
+  libspectrum_dword time;
+  libspectrum_word pc;
+  libspectrum_byte i, r;
+  ula_snow_cycle cycle;
+  ula_snow_context context;
+  ula_snow_fetch fetch;
+} ula_snow_refresh;
+
+typedef void (*ula_snow_observer)( const ula_snow_refresh *refresh, void *user );
+/* Enables the CPU's diagnostic observation path; unchanged during a core turn. */
+extern int ula_snow_observer_active;
+void ula_snow_set_observer( ula_snow_observer observer, void *user );
+void ula_snow_observe( libspectrum_dword time, libspectrum_byte i,
+                       libspectrum_byte r, libspectrum_word pc,
+                       ula_snow_cycle cycle );
+
 #endif

@@ -467,6 +467,115 @@ check_machine_transitions( void )
 }
 
 static void
+check_late_timing_state( int late, const libspectrum_byte *early,
+                         const libspectrum_byte *early_no_mreq )
+{
+  libspectrum_dword origin, i;
+
+  assert( settings_current.late_timings == late );
+  origin = libspectrum_timings_top_left_pixel( machine_current->machine ) -
+           DISPLAY_BORDER_HEIGHT * machine_current->timings.tstates_per_line -
+           4 * DISPLAY_BORDER_WIDTH_COLS + late;
+  for( i = 0; i <= DISPLAY_SCREEN_HEIGHT; i++ )
+    assert( machine_current->line_times[i] ==
+            origin + i * machine_current->timings.tstates_per_line );
+  for( i = 0; i < machine_current->timings.tstates_per_frame; i++ ) {
+    assert( ula_contention[i] == machine_current->ram.contend_delay( i ) );
+    assert( ula_contention_no_mreq[i] ==
+            machine_current->ram.contend_delay_no_mreq( i ) );
+    if( early && i >= (libspectrum_dword)late ) {
+      assert( ula_contention[i] == early[i - late] );
+      assert( ula_contention_no_mreq[i] == early_no_mreq[i - late] );
+    }
+  }
+}
+
+static void
+check_late_timings( void )
+{
+  static const char *const models[] = { "16", "48", "128", "plus2", "plus3" };
+  static const int sequence[] = { 1, 1, 0, 1, 0 };
+  settings_info *candidate;
+  libspectrum_byte *early, *early_no_mreq;
+  libspectrum_dword length;
+  size_t model, step;
+  int before, late, autoload;
+  fuse_open_request request;
+
+  /* The config setter must take effect before the very first machine reset. */
+  check_late_timing_state( 1, NULL, NULL );
+  for( model = 0; model < sizeof( models ) / sizeof( models[0] ); model++ ) {
+    assert( fuse_host_select_machine( models[model] ) == OK );
+    assert( fuse_host_copy_settings( &candidate ) == OK );
+    candidate->late_timings = 0;
+    assert( fuse_host_apply_settings( candidate, 1 ) == OK );
+    length = machine_current->timings.tstates_per_frame;
+    early = libspectrum_new( libspectrum_byte, length );
+    early_no_mreq = libspectrum_new( libspectrum_byte, length );
+    memcpy( early, ula_contention, length );
+    memcpy( early_no_mreq, ula_contention_no_mreq, length );
+    check_late_timing_state( 0, early, early_no_mreq );
+    candidate->late_timings = 2;
+    assert( fuse_host_apply_settings( candidate, 1 ) ==
+            FUSE_HOST_OPERATION_INVALID_ARGUMENT );
+    for( step = 0; step < sizeof( sequence ) / sizeof( sequence[0] ); step++ ) {
+      late = sequence[step];
+      candidate->late_timings = late;
+      before = resets;
+      if( late != settings_current.late_timings ) {
+        autoload = settings_current.auto_load;
+        candidate->auto_load = !autoload;
+        assert( fuse_host_apply_settings( candidate, 0 ) ==
+                FUSE_HOST_OPERATION_NEEDS_RESET );
+        assert( resets == before );
+        assert( settings_current.auto_load == autoload );
+        check_late_timing_state( !late, early, early_no_mreq );
+        assert( fuse_host_apply_settings( candidate, 1 ) == OK );
+        assert( resets == before + 1 );
+        assert( settings_current.auto_load == !autoload );
+      } else {
+        assert( fuse_host_apply_settings( candidate, 0 ) == OK );
+        assert( resets == before );
+      }
+      check_late_timing_state( late, early, early_no_mreq );
+      assert( fuse_host_reset( FUSE_HOST_RESET_SOFT ) == OK );
+      check_late_timing_state( late, early, early_no_mreq );
+      assert( fuse_host_select_machine( models[model] ) == OK );
+      check_late_timing_state( late, early, early_no_mreq );
+    }
+    for( late = 0; late < 2; late++ ) {
+      candidate->late_timings = late;
+      assert( fuse_host_apply_settings( candidate, 1 ) == OK );
+      assert( fuse_host_save_snapshot_file( "late-timings.szx" ) == OK );
+      candidate->late_timings = !late;
+      assert( fuse_host_apply_settings( candidate, 1 ) == OK );
+      assert( fuse_host_open_file( "late-timings.szx", &request ) == OK );
+      /* libspectrum reads the SZX alternate-timing flag for 16/48/128K,
+         but currently ignores it for +2/+3; loading those restores early. */
+      check_late_timing_state( model < 3 ? late : 0, early, early_no_mreq );
+      assert( !remove( "late-timings.szx" ) );
+    }
+    fuse_host_free_settings( candidate );
+    libspectrum_free( early );
+    libspectrum_free( early_no_mreq );
+  }
+  /* Changing machine and timing together must also require explicit consent. */
+  assert( fuse_host_copy_settings( &candidate ) == OK );
+  candidate->late_timings = 1;
+  assert( fuse_host_apply_settings( candidate, 1 ) == OK );
+  settings_set_string( &candidate->start_machine, "48" );
+  candidate->late_timings = 0;
+  before = resets;
+  assert( fuse_host_apply_settings( candidate, 0 ) == FUSE_HOST_OPERATION_NEEDS_RESET );
+  assert( resets == before && !strcmp( machine_current->id, "plus3" ) );
+  assert( settings_current.late_timings == 1 );
+  assert( fuse_host_apply_settings( candidate, 1 ) == OK );
+  assert( resets == before + 1 );
+  check_late_timing_state( 0, NULL, NULL );
+  fuse_host_free_settings( candidate );
+}
+
+static void
 check_runtime_settings( void )
 {
   settings_info *candidate;
@@ -576,6 +685,12 @@ host_operations_test( int argc, char **argv )
   assert( !fuse_host_config_set_tape_traps( config, 1 ) );
   assert( fuse_host_config_set_tape_traps( config, -1 ) );
   assert( fuse_host_config_set_tape_traps( config, 2 ) );
+  assert( fuse_host_config_set_late_timings( NULL, 0 ) );
+  assert( fuse_host_config_set_late_timings( config, -1 ) );
+  assert( fuse_host_config_set_late_timings( config, 2 ) );
+  assert( !fuse_host_config_set_late_timings( config, 0 ) );
+  if( !strcmp( argv[1], "runtime-settings" ) )
+    assert( !fuse_host_config_set_late_timings( config, 1 ) );
   if( traps_disabled ) assert( !fuse_host_config_set_tape_traps( config, 0 ) );
   if( !strncmp( argv[1], "open-", 5 ) )
     assert( !fuse_host_config_set_auto_load( config, strcmp( argv[1], "open-noauto" ) != 0 ) );
@@ -605,6 +720,7 @@ host_operations_test( int argc, char **argv )
   assert( settings_current.joystick_2_output == JOYSTICK_TYPE_FULLER );
   assert( settings_current.mouse_swap_buttons == 1 );
   assert( settings_current.tape_traps == !traps_disabled );
+  assert( settings_current.late_timings == !strcmp( argv[1], "runtime-settings" ) );
   if( !strcmp( argv[1], "floatingbus-fixtures" ) ) {
     int errors = check_floatingbus_fixture( floatingbus_original_unittest );
     errors += check_floatingbus_fixture( floatingbus_visual_unittest );
@@ -626,6 +742,7 @@ host_operations_test( int argc, char **argv )
       assert( m->processor_speed == libspectrum_timings_processor_speed( m->machine ) );
       assert( m->tstates_per_frame == libspectrum_timings_tstates_per_frame( m->machine ) );
     }
+    check_late_timings();
     check_runtime_settings();
     check_machine_transitions();
   } else if( !strcmp( argv[1], "filesystem-oracle" ) ) {

@@ -217,14 +217,15 @@ static int
 settings( lua_State *L )
 {
   static const char *const allowed[] = { "auto_load", "tape_traps", "divmmc",
-                                         "interface1", "nemoide", NULL };
+                                         "interface1", "nemoide",
+                                         "late_timings", NULL };
   settings_info *copy;
   fuse_host_operation_result status;
-  int seen[5], value[5], reset_allowed = 0;
+  int seen[6], value[6], reset_allowed = 0;
   size_t i;
   lua_host_require_ready( L ); luaL_checktype( L, 1, LUA_TTABLE );
   lua_host_keys( L, 1, allowed );
-  for( i = 0; i < 5; i++ ) {
+  for( i = 0; i < 6; i++ ) {
     lua_getfield( L, 1, allowed[i] );
     seen[i] = !lua_isnil( L, -1 );
     if( seen[i] ) luaL_checktype( L, -1, LUA_TBOOLEAN );
@@ -240,6 +241,7 @@ settings( lua_State *L )
   if( seen[2] ) copy->divmmc_enabled = value[2];
   if( seen[3] ) copy->interface1 = value[3];
   if( seen[4] ) copy->nemoide_active = value[4];
+  if( seen[5] ) copy->late_timings = value[5];
   status = fuse_host_apply_settings( copy, reset_allowed );
   fuse_host_free_settings( copy );
   lua_host_operation( L, "apply settings (reset permission must be explicit)",

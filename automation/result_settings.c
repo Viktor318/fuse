@@ -117,6 +117,7 @@ automation_result_settings_write_json( automation_json *json,
   automation_json_boolean( json, "autoload", settings_current.auto_load );
   automation_json_boolean( json, "fastload", settings_current.fastload );
   automation_json_boolean( json, "tape_traps", settings_current.tape_traps );
+  automation_json_boolean( json, "late_timings", settings_current.late_timings );
   automation_json_boolean( json, "loader_acceleration",
                            settings_current.accelerate_loader );
   automation_json_string( json, "phantom_typist_mode",

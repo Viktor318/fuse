@@ -66,6 +66,9 @@ int fuse_host_config_set_auto_load( fuse_host_config *config, int enabled );
    pulse recording; enabled SAVE traps append decoded blocks automatically. */
 int fuse_host_config_set_tape_traps( fuse_host_config *config, int enabled );
 
+/* Shift ULA timing by one T-state; generated default is early timings (0). */
+int fuse_host_config_set_late_timings( fuse_host_config *config, int enabled );
+
 /* Set DivMMC enablement at preparation; not a runtime toggle. */
 int fuse_host_config_set_divmmc( fuse_host_config *config, int enabled );
 int fuse_host_config_set_interface1( fuse_host_config *config, int enabled );

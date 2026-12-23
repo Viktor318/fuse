@@ -73,6 +73,61 @@ with tempfile.TemporaryDirectory(prefix="fuse-lua-") as temporary:
         return output, result
 
     script("defaults", 'fuse.start{rom_directory=' + json.dumps(str(roms)) + '}; fuse.run{frames=1}\n')
+    # Both entry points use strict booleans and retain generated early defaults.
+    _, r = script("late-default", start + 'fuse.settings{late_timings=false}\n')
+    assert r["settings"]["late_timings"] is False
+    for index, value in enumerate(('0', '1', '"true"', '{}', 'function() end')):
+        script("invalid-late-start-" + str(index),
+               'fuse.start{late_timings=' + value + '}\n', expected=1)
+        script("invalid-late-runtime-" + str(index), start +
+               'fuse.settings({late_timings=' + value + '}, true)\n', expected=1)
+    script("invalid-late-reset-permission", start +
+           'fuse.settings({late_timings=true}, 1)\n', expected=1)
+
+    late_snapshot = root / "late-48.szx"
+    early_snapshot = root / "early-48.szx"
+    reselected_snapshot = root / "reselected-48.szx"
+    restored_snapshot = root / "restored-48.szx"
+    late_start = start.replace('auto_load=false,', 'auto_load=false, late_timings=true,')
+    _, r = script("late-reset-denied", late_start + '''
+fuse.expect(fuse.run{success_pc=0x100, max_frames=2}.termination == "success")
+fuse.settings{late_timings=false}
+''', expected=1)
+    assert r["settings"]["late_timings"] is True
+    assert r["state"]["cpu"]["pc"] == 0x100
+    _, r = script("late-roundtrip", late_start + '''
+local function at_loop()
+  fuse.expect(fuse.run{success_pc=0x100, max_frames=2}.termination == "success")
+end
+at_loop()
+fuse.settings{late_timings=true} -- unchanged: no reset permission needed
+fuse.expect(fuse.registers().pc == 0x100)
+fuse.save_snapshot(arg[1])
+fuse.settings({late_timings=false}, true)
+fuse.expect(fuse.registers().pc == 0, "accepted timing change resets CPU")
+fuse.save_snapshot(arg[2])
+fuse.machine("128")
+fuse.machine("48")
+fuse.save_snapshot(arg[3])
+fuse.settings({late_timings=true}, true)
+fuse.open(arg[2])
+fuse.save_snapshot(arg[4])
+fuse.open(arg[1])
+at_loop()
+fuse.settings{late_timings=true}
+fuse.expect(fuse.registers().pc == 0x100, "same timing must not reset")
+fuse.reset("soft")
+fuse.reset("hard")
+at_loop()
+''', args=(late_snapshot, early_snapshot, reselected_snapshot, restored_snapshot))
+    assert r["settings"]["late_timings"] is True
+    # SZX header flags byte bit 0 is ZXSTMF_ALTERNATETIMINGS. These snapshot
+    # assertions observe each intermediate setting, not merely the final JSON.
+    for path, late in ((late_snapshot, True), (early_snapshot, False),
+                       (reselected_snapshot, False), (restored_snapshot, False)):
+        data = path.read_bytes()
+        assert data[:4] == b"ZXST" and bool(data[7] & 1) == late, path
+
     whole, a = script("whole", start + 'fuse.expect(fuse.run{frames=10}.termination == "frames")\n', capture=True)
     split, b = script("split", start + 'fuse.run{frames=5}; fuse.run{frames=5}\n', capture=True)
     for key in ("state", "settings", "identity", "artifacts"):

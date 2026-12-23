@@ -99,7 +99,7 @@ acquire_rom( void *opaque, const char *name, fuse_host_rom *rom )
 }
 
 typedef struct startup_options {
-  int load, traps, divmmc, interface1;
+  int load, traps, divmmc, interface1, late_timings;
 } startup_options;
 
 static void
@@ -150,7 +150,8 @@ parse_start_options( lua_State *L )
   startup_options options;
   static const char *const allowed[] = { "machine", "rom_directory", "roms",
                                          "auto_load", "tape_traps", "divmmc",
-                                         "interface1", "capture", NULL };
+                                         "interface1", "late_timings",
+                                         "capture", NULL };
   luaL_checktype( L, 1, LUA_TTABLE );
   lua_host_keys( L, 1, allowed );
   lua_host_string_field( L, 1, "machine", h->machine, sizeof( h->machine ) );
@@ -160,6 +161,7 @@ parse_start_options( lua_State *L )
   options.traps = lua_host_boolean_field( L, 1, "tape_traps", -1 );
   options.divmmc = lua_host_boolean_field( L, 1, "divmmc", -1 );
   options.interface1 = lua_host_boolean_field( L, 1, "interface1", -1 );
+  options.late_timings = lua_host_boolean_field( L, 1, "late_timings", -1 );
   parse_capture( L );
   parse_rom_overrides( L );
   return options;
@@ -182,6 +184,9 @@ configure_host( fuse_host_config *config, lua_host *h, startup_options options )
          ( options.interface1 >= 0 && fuse_host_config_set_interface1( config,
                                                                        options.
                                                                        interface1 ) )
+         ||
+         ( options.late_timings >= 0 &&
+           fuse_host_config_set_late_timings( config, options.late_timings ) )
          ||
          fuse_host_config_set_sound( config, h->audio );
 }

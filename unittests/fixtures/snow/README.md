@@ -221,4 +221,31 @@ NOT a hardware golden.
 The original baseline images and photographic expectations are not rewritten.
 An unchanged ULA128 retained-stage PNG is not a success/failure oracle: at that
 stage its captured eligible refreshes currently produce zero classified hits.
-Fixture-stage and hardware pixel qualification are still required separately.
+Fixture-stage and hardware pixel qualification are reported separately below.
+
+## Photographic qualification
+
+```sh
+python3 unittests/fixtures/snow/qualify.py ./fuse-lua ./roms \
+  --reference-executable /path/to/ec4d7cec/fuse-lua
+python3 -m unittest discover -s unittests/fixtures/snow -p 'test_*.py'
+```
+
+Requires Pillow, all five SHA-pinned TAPs, retained baseline snapshots/summary,
+and the four original photos under `hardware-output/`. The runner authenticates
+inputs and captures eight successive frame positions in early/late variants,
+including observational Snow Hold on 128. `--snapshots`, `--photos`, `--output`
+and `--frames` override defaults. Original checkpoints/goldens are not modified.
+
+Private `qualification-output/` retains result.json, full PNGs, active crops,
+binary spatial differences, SZX state, per-frame CSV traces, fresh untraced
+repeats, restoration/control pairs, three photographic contact sheets and
+analysis.json. Missing inputs and failed CPU/RAM/restoration assertions fail
+explicitly; no zero-hit fixture is silently declared hardware-correct.
+
+See `hacking/ula-snow-qualification.md` for methods, exact results and limits:
+48K early matches the two 48K photos' coarse 0/14/28 gap geometry, late does not;
+neither 128 candidate matches the observational 128 photo. ULA128 has no hits in
+either variant and remains an unresolved timing/fixture qualification issue
+(fuse-du5c.13), not a successful duplicate test. No photographic RGB golden or
+new production timing constant is inferred from these measurements.

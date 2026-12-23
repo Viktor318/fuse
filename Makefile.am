@@ -271,6 +271,7 @@ EXTRA_DIST = AUTHORS \
 	     tools/test_metrics.py \
 	     hacking/input-refresh.md \
 	     hacking/ula-snow.md \
+	     hacking/ula-snow-qualification.md \
 	     .agents/skills/README.md \
 	     .agents/skills/update-changelog/SKILL.md
 

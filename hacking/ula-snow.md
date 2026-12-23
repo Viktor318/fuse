@@ -280,8 +280,10 @@ state versus baseline. Seven captured PNGs change; snow.tap late and ULA128 in
 both timings do not. A three-frame ULA128 early trace has 34743 eligible refreshes
 and zero classified collisions at its retained stage. This needs fixture-stage/
 phase qualification before claiming ULA128 coverage; unchanged pixels alone
-are not a rendering verdict. Independent hardware pixel qualification remains
-fuse-du5c.7.
+are not a rendering verdict. Hardware qualification is now documented in
+`hacking/ula-snow-qualification.md`: 48K early has photographic spatial support,
+but 128K sign-off remains blocked by fuse-du5c.13. No exact RGB/byte match or
+photographed machine timing classification is inferred.
 
 Initial three-pair, 50000-frame process benchmarks versus ec4d7cec measure ratios
 1.019 fast I=$3F, 1.980 fast I=$40, 0.981 slow I=$3F, 1.305 slow I=$40, with identical

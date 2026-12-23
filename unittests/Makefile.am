@@ -30,6 +30,8 @@ EXTRA_DIST += unittests/fixtures/floatingbus/README.md \
   unittests/fixtures/snow/baselines.py \
   unittests/fixtures/snow/refresh_traces.py \
   unittests/fixtures/snow/rendering.py \
+  unittests/fixtures/snow/qualify.py \
+  unittests/fixtures/snow/test_qualify.py \
   unittests/fixtures/snow/hardware-oracles.json \
   unittests/fixtures/snow/expectations.json \
   unittests/fixtures/snow/hardware_oracles.py \

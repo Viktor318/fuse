@@ -134,3 +134,43 @@ contributors before promoting uncertain captures to exact goldens.
    timing and CPU tests. Matching three streak locations alone is insufficient.
 5. Keep disagreements visible: do not resolve them by replacing hardware
    observations with emulator-generated expected images.
+
+## Optional TAP baseline workflows
+
+Place originals under ignored `programs/` using the filenames in `programs.json`.
+That manifest records byte lengths, SHA-256 and local provenance; it grants no
+redistribution rights. Snow Hold is from the supplied Woodmass ZIP; the other
+four are from the user-supplied SnowTests directory. The exact upstream versions
+of those four have not been independently authenticated. Do not commit the TAPs.
+
+```sh
+python3 unittests/fixtures/snow/baselines.py ./fuse-lua ./roms
+```
+
+Requires a Lua-enabled build. Missing fixtures skip individually, bad checksums
+fail. Each scenario has a 2000-frame loading deadline and a 90-second wall limit.
+State qualification requires RAM execution with I in contended memory; for an
+upper-bank refresh the resulting 128K paging state must select an odd bank.
+ULA128 uses I=$FE and bank 7, so a 48K-only I=$40–$7F condition is insufficient.
+These are execution-state checks, not claims of exact test-phase alignment.
+
+The default ignored `baseline-output/` contains ten early/late runs: Snow Hold,
+snow and snow48+ on 48K; snow128+ and ULA128 on 128K. Each retains the Lua script,
+result JSON with CPU/paging/settings, completed-frame PNG, RAM-containing SZX and
+stderr. An assertion failure fails the overall command rather than qualifying a
+blank or loading screen. Snapshots are captured after 20 settling frames; the
+main capture follows a further 500 frames.
+
+Each successful run also generates `performance/`: a separate process opens the
+same saved snapshot and runs exactly 500 frames without capture. `summary.json`
+records its process wall time and starting snapshot hash. This includes startup
+and snapshot decoding, not pure core time; repeat on the same host/build options,
+reuse the retained snapshots, and compare CPU results before interpreting speed
+changes. It is a reproducible pre-hook workload, not a statistically qualified
+performance threshold. Preserve original baseline directories when running a
+candidate: use `--output` to select a different destination.
+
+Initial pre-snow runs used Fuse commit `cf229617` with the Lua/null UI build.
+All ten scenarios and all ten snapshot-based performance runs completed. Exact
+rendered bitmap agreement with hardware remains the later qualification task;
+these baseline images deliberately contain Fuse's existing, snow-free rendering.

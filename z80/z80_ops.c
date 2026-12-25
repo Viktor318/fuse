@@ -131,6 +131,7 @@ z80_do_opcodes_until( const libspectrum_dword *stop_tstates,
   libspectrum_byte opcode = 0x00;
 #endif
   libspectrum_byte last_Q;
+  libspectrum_word fetch_pc;
 
   int even_m1 =
     machine_current->capabilities & LIBSPECTRUM_MACHINE_CAPABILITY_EVEN_M1; 
@@ -154,6 +155,10 @@ z80_do_opcodes_until( const libspectrum_dword *stop_tstates,
 #endif				/* #ifdef __GNUC__ */
 
   while( tstates < event_next_event ) {
+
+    /* Fuse keeps PC on the HALT opcode for debugger/snapshot/IRQ compatibility.
+       The physical dummy M1 reads the following address, wrapping at 0xffff. */
+    fetch_pc = PC + ( z80.halted != 0 );
 
     CHECK( budget, stop_tstates != NULL )
 
@@ -194,6 +199,8 @@ z80_do_opcodes_until( const libspectrum_dword *stop_tstates,
     if( debugger_before_opcode( PC, host_debug ) ) break;
     /* Breakpoint commands may replace the clock and continue without a trap. */
     if( stop_tstates && tstates >= *stop_tstates ) break;
+    /* Debugger commands may replace PC or HALT state and then continue. */
+    fetch_pc = PC + ( z80.halted != 0 );
 
     END_CHECK
 
@@ -204,10 +211,10 @@ z80_do_opcodes_until( const libspectrum_dword *stop_tstates,
             machine_current->ram.current_rom )
 
     if( beta_active ) {
-      if( NOT_128_TYPE_OR_IS_48_TYPE && PC >= 16384 ) {
+      if( NOT_128_TYPE_OR_IS_48_TYPE && fetch_pc >= 16384 ) {
 	beta_unpage();
       }
-    } else if( ( PC & beta_pc_mask ) == beta_pc_value &&
+    } else if( ( fetch_pc & beta_pc_mask ) == beta_pc_value &&
                NOT_128_TYPE_OR_IS_48_TYPE ) {
       beta_page();
     }
@@ -218,8 +225,8 @@ z80_do_opcodes_until( const libspectrum_dword *stop_tstates,
 
     /* These addresses are decoded by the +D PAL; unlike the DISCiPLE,
        the +D does not page in at the KEY-SCAN entry point (0x028e). */
-    if( PC == 0x0008 || PC == 0x0066 ||
-        ( PC == 0x003a && !rzx_spectaculator_plusd_compat ) ) {
+    if( fetch_pc == 0x0008 || fetch_pc == 0x0066 ||
+        ( fetch_pc == 0x003a && !rzx_spectaculator_plusd_compat ) ) {
       plusd_page();
     }
 
@@ -227,9 +234,9 @@ z80_do_opcodes_until( const libspectrum_dword *stop_tstates,
 
     CHECK( didaktik80, didaktik80_available )
 
-    if( PC == 0x0000 || PC == 0x0008 ) {
+    if( fetch_pc == 0x0000 || fetch_pc == 0x0008 ) {
       didaktik80_page();
-    } else if( PC == 0x1700 ) {
+    } else if( fetch_pc == 0x1700 ) {
       didaktik80_unpage();
     }
 
@@ -237,9 +244,9 @@ z80_do_opcodes_until( const libspectrum_dword *stop_tstates,
 
     CHECK( disciple, disciple_available )
 
-    if( PC == 0x0066 ) {
+    if( fetch_pc == 0x0066 ) {
       disciple_nmi_page();
-    } else if( PC == 0x0001 || PC == 0x0008 || PC == 0x028e ) {
+    } else if( fetch_pc == 0x0001 || fetch_pc == 0x0008 || fetch_pc == 0x028e ) {
       disciple_page();
     }
 
@@ -247,7 +254,7 @@ z80_do_opcodes_until( const libspectrum_dword *stop_tstates,
 
     CHECK( usource, usource_available )
 
-    if( PC == 0x2bae ) {
+    if( fetch_pc == 0x2bae ) {
       usource_toggle();
     }
 
@@ -255,7 +262,7 @@ z80_do_opcodes_until( const libspectrum_dword *stop_tstates,
 
     CHECK( uspeech, uspeech_available )
 
-    if( PC == 0x0038 ) {
+    if( fetch_pc == 0x0038 ) {
       uspeech_toggle();
     }
 
@@ -263,7 +270,7 @@ z80_do_opcodes_until( const libspectrum_dword *stop_tstates,
 
     CHECK( multiface, multiface_activated )
 
-    if( PC == 0x0066 ) {
+    if( fetch_pc == 0x0066 ) {
       multiface_setic8();
     }
 
@@ -271,7 +278,7 @@ z80_do_opcodes_until( const libspectrum_dword *stop_tstates,
 
     CHECK( if1p, if1_available )
 
-    if( PC == 0x0008 || PC == 0x1708 ) {
+    if( fetch_pc == 0x0008 || fetch_pc == 0x1708 ) {
       if1_page();
     }
 
@@ -279,7 +286,7 @@ z80_do_opcodes_until( const libspectrum_dword *stop_tstates,
 
     CHECK( divide_early, settings_current.divide_enabled )
     
-    if( ( PC & 0xff00 ) == 0x3d00 ) {
+    if( ( fetch_pc & 0xff00 ) == 0x3d00 ) {
       divide_set_automap( 1 );
     }
     
@@ -287,7 +294,7 @@ z80_do_opcodes_until( const libspectrum_dword *stop_tstates,
 
     CHECK( divmmc_early, settings_current.divmmc_enabled )
     
-    if( ( PC & 0xff00 ) == 0x3d00 ) {
+    if( ( fetch_pc & 0xff00 ) == 0x3d00 ) {
       divmmc_set_automap( 1 );
     }
     
@@ -295,10 +302,10 @@ z80_do_opcodes_until( const libspectrum_dword *stop_tstates,
 
     CHECK( spectranet_page, spectranet_available && !settings_current.spectranet_disable )
 
-    if( PC == 0x0008 || ((PC & 0xfff8) == 0x3ff8) )
+    if( fetch_pc == 0x0008 || ((fetch_pc & 0xfff8) == 0x3ff8) )
       spectranet_page( 0 );
 
-    if( PC == spectranet_programmable_trap &&
+    if( fetch_pc == spectranet_programmable_trap &&
       spectranet_programmable_trap_active )
       event_add( 0, z80_nmi_event );
 
@@ -306,7 +313,7 @@ z80_do_opcodes_until( const libspectrum_dword *stop_tstates,
 
   opcode_delay:
 
-    contend_read( PC, 4 );
+    contend_read( fetch_pc, 4 );
 
     /* Check to see if M1 cycles happen on even tstates */
     CHECK( evenm1, even_m1 )
@@ -322,11 +329,11 @@ z80_do_opcodes_until( const libspectrum_dword *stop_tstates,
   run_opcode:
     /* Do the instruction fetch; readbyte_internal used here to avoid
        triggering read breakpoints */
-    opcode = readbyte_internal( PC );
+    opcode = readbyte_internal( fetch_pc );
 
     CHECK( if1u, if1_available )
 
-    if( PC == 0x0700 ) {
+    if( fetch_pc == 0x0700 ) {
       if1_unpage();
     }
 
@@ -334,10 +341,10 @@ z80_do_opcodes_until( const libspectrum_dword *stop_tstates,
 
     CHECK( divide_late, settings_current.divide_enabled )
 
-    if( ( PC & 0xfff8 ) == 0x1ff8 ) {
+    if( ( fetch_pc & 0xfff8 ) == 0x1ff8 ) {
       divide_set_automap( 0 );
-    } else if( (PC == 0x0000) || (PC == 0x0008) || (PC == 0x0038)
-      || (PC == 0x0066) || (PC == 0x04c6) || (PC == 0x0562) ) {
+    } else if( (fetch_pc == 0x0000) || (fetch_pc == 0x0008) || (fetch_pc == 0x0038)
+      || (fetch_pc == 0x0066) || (fetch_pc == 0x04c6) || (fetch_pc == 0x0562) ) {
       divide_set_automap( 1 );
     }
     
@@ -345,10 +352,10 @@ z80_do_opcodes_until( const libspectrum_dword *stop_tstates,
 
     CHECK( divmmc_late, settings_current.divmmc_enabled )
 
-    if( ( PC & 0xfff8 ) == 0x1ff8 ) {
+    if( ( fetch_pc & 0xfff8 ) == 0x1ff8 ) {
       divmmc_set_automap( 0 );
-    } else if( (PC == 0x0000) || (PC == 0x0008) || (PC == 0x0038)
-      || (PC == 0x0066) || (PC == 0x04c6) || (PC == 0x0562) ) {
+    } else if( (fetch_pc == 0x0000) || (fetch_pc == 0x0008) || (fetch_pc == 0x0038)
+      || (fetch_pc == 0x0066) || (fetch_pc == 0x04c6) || (fetch_pc == 0x0562) ) {
       divmmc_set_automap( 1 );
     }
     
@@ -357,10 +364,10 @@ z80_do_opcodes_until( const libspectrum_dword *stop_tstates,
     CHECK( opus, opus_available )
 
     if( opus_active ) {
-      if( PC == 0x1748 ) {
+      if( fetch_pc == 0x1748 ) {
         opus_unpage();
       }
-    } else if( PC == 0x0008 || PC == 0x0048 || PC == 0x1708 ) {
+    } else if( fetch_pc == 0x0008 || fetch_pc == 0x0048 || fetch_pc == 0x1708 ) {
       opus_page();
     }
 
@@ -368,7 +375,7 @@ z80_do_opcodes_until( const libspectrum_dword *stop_tstates,
 
     CHECK( spectranet_unpage, spectranet_available )
 
-    if( PC == 0x007c )
+    if( fetch_pc == 0x007c )
       spectranet_unpage();
 
     END_CHECK
@@ -383,7 +390,7 @@ z80_do_opcodes_until( const libspectrum_dword *stop_tstates,
 
     CHECK( didaktik80snap, didaktik80_snap )
 
-    if( PC == 0x0066 && !didaktik80_active ) {
+    if( fetch_pc == 0x0066 && !didaktik80_active ) {
       opcode = 0xc7;	/* RST 00 */
       didaktik80_snap = 0; /* FIXME: this should be a time-based reset */
     }
@@ -402,13 +409,17 @@ z80_do_opcodes_until( const libspectrum_dword *stop_tstates,
     /* DD/FD fallback jumps directly to end_opcode to decode an already
        observed fetch. Do not observe that same M1 twice. The computed-goto
        path skips this block when neither rendering nor tracing needs it. */
-    Z80_OBSERVE_REFRESH_ACTIVE( tstates - 1, R + 1, PC,
+    Z80_OBSERVE_REFRESH_ACTIVE( tstates - 1, R + 1, fetch_pc,
                          z80.halted ? ULA_SNOW_HALT : ULA_SNOW_M1 );
 
     END_CHECK
 #endif
 
   end_opcode:
+    /* HALT still performs the real read (including bus/device effects), but
+       never decodes its data. Reusing the HALT handler holds legacy PC and
+       HALT state exactly as an internal NOP does on the physical CPU. */
+    if( z80.halted ) opcode = 0x76;
     PC++; R++;
     last_Q = Q; /* keep Q value from previous opcode for SCF and CCF */
     Q = 0;      /* preempt Q value assuming next opcode doesn't set flags */

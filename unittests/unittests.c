@@ -1156,11 +1156,19 @@ retained_bus_test( void )
         BUS_CHECK( tstates == instructions[i].cycles );
         BUS_CHECK( specplus3_unattached_port( 1 ) == instructions[i].result );
       }
-      /* HALT repeats the M1 transfer; stack writes use the timed path. */
-      writebyte_internal( 0x4200, 0x54 );
+      /* HALT's dummy M1 reads HALT+1, not the parked architectural PC.
+         Data still drives the ASIC bus but neither byte may be executed. */
+      writebyte_internal( 0x4200, 0xc3 );
+      writebyte_internal( 0x4201, 0x54 );
       event_next_event = tstates + 1;
       z80_do_opcodes();
       BUS_CHECK( specplus3_unattached_port( 1 ) == 0x55 );
+      BUS_CHECK( z80.halted && PC == 0x4200 );
+      writebyte_internal( 0x4201, 0x22 );
+      event_next_event = tstates + 1;
+      z80_do_opcodes();
+      BUS_CHECK( specplus3_unattached_port( 1 ) == 0x23 );
+      BUS_CHECK( z80.halted && PC == 0x4200 );
       z80.halted = 0; PC = 0x9000; HL = 0x55aa; SP = 0x4300;
       writebyte_internal( PC, 0xe5 ); /* PUSH HL */
       event_next_event = tstates + 1;
@@ -5578,6 +5586,7 @@ unittests_run( void )
   if( machine_select( LIBSPECTRUM_MACHINE_48 ) ) return r + 1;
   r += ula_snow_refresh_unittest();
   r += ula_snow_render_unittest();
+  r += z80_halt_unittest();
   r += rzx_post_interrupt_autosave_test();
   r += rzx_retrigger_autosave_test();
   r += loader_unittest();

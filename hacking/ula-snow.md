@@ -335,8 +335,8 @@ classifier holds because every supported line length divides by eight;
 should a timing ever not divide by eight, or a trace observer be installed,
 the mask widens to all phases and the observer also sees every refresh,
 so diagnostics stay byte-identical. The classifier replaces the runtime
-`elapsed / line_length` division with a fixed-point reciprocal
-(`line_magic`, shift 40) established through
+`elapsed / line_length` division with a round-up fixed-point reciprocal
+(Granlund-Montgomery family; `line_magic`, shift 40) established through
 `ula_snow_context_set_line_length`, and builds the machine-constant part of
 the fetch context once per reset.
 

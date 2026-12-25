@@ -28,9 +28,10 @@ ula_snow_context_set_line_length( ula_snow_context *context,
                                   libspectrum_dword line_length )
 {
   context->line_length = line_length;
-  /* Granlund-McGuire style reciprocal: the error term stays below
-     line_length, so the quotient is exact for elapsed below 2^20 and no
-     supported frame reaches that. */
+  /* Round-up fixed-point reciprocal (Granlund-Montgomery family): the
+     overshoot is bounded by elapsed/2^40, so the quotient is exact while
+     elapsed * line_length stays below 2^40; the guard and the 2^20 frame
+     bound give that with three spare bits. */
   context->line_magic = line_length && line_length <= 0xfffff ?
     (libspectrum_qword)( ( 0x10000000000ULL / line_length ) + 1 ) : 0;
 }
@@ -85,6 +86,20 @@ ula_snow_reset( void )
   update_window();
 }
 
+/* Returns 0 for flat memory, 1 for banked, -1 for unsupported models. */
+static int
+snow_machine_banked( libspectrum_machine machine )
+{
+  switch( machine ) {
+  case LIBSPECTRUM_MACHINE_16: case LIBSPECTRUM_MACHINE_48:
+    return 0;
+  case LIBSPECTRUM_MACHINE_128: case LIBSPECTRUM_MACHINE_PLUS2:
+    return 1;
+  default:
+    return -1;
+  }
+}
+
 void
 ula_snow_observe( libspectrum_dword time, libspectrum_byte i,
                   libspectrum_byte r, libspectrum_word pc, ula_snow_cycle cycle )
@@ -94,12 +109,7 @@ ula_snow_observe( libspectrum_dword time, libspectrum_byte i,
   libspectrum_byte data, attr;
 
   if( !render_active && !refresh_observer ) return;
-  switch( base_context.machine ) {
-  case LIBSPECTRUM_MACHINE_16: case LIBSPECTRUM_MACHINE_48:
-  case LIBSPECTRUM_MACHINE_128: case LIBSPECTRUM_MACHINE_PLUS2:
-    break;
-  default: return;
-  }
+  if( snow_machine_banked( base_context.machine ) < 0 ) return;
   mapping = &memory_map_read[( (unsigned int)i << 8 ) >>
                              MEMORY_PAGE_SIZE_LOGARITHM];
   refresh.context = base_context;
@@ -123,6 +133,48 @@ ula_snow_observe( libspectrum_dword time, libspectrum_byte i,
   if( refresh_observer ) refresh_observer( &refresh, refresh_user );
 }
 
+/* A collision needs the refresh to read an odd RAM page (1, 3, 5 or 7;
+   the -1 sentinel fails the range test) while the ULA displays page 5 or
+   7, which differ only in bit 1. The flat machines additionally require
+   the displayed page to be page 5 itself. */
+static int
+snow_pages_collide( int banked, int refresh_page, int screen_page,
+                    int contended )
+{
+  return contended && ( refresh_page & ~6 ) == 1 &&
+         ( screen_page & ~2 ) == 5 &&
+         ( banked || refresh_page == 5 );
+}
+
+/* I in [$40,$80) always collides; banked machines also collide for
+   I in [$c0,$100). */
+static int
+snow_i_eligible( int banked, libspectrum_byte i )
+{
+  return ( i >= 0x40 && i < 0x80 ) || ( banked && i >= 0xc0 );
+}
+
+/* Split frame-relative time into display line and in-line phase. The
+   round-up reciprocal is exact for elapsed below 2^20 and no supported
+   frame reaches that; the divide is the fallback. */
+static void
+snow_line_phase( const ula_snow_context *context, libspectrum_dword elapsed,
+                 libspectrum_dword *line, libspectrum_dword *phase )
+{
+  if( context->line_magic ) {
+    *line = (libspectrum_dword)(
+      ( (libspectrum_qword)elapsed * context->line_magic ) >> 40 );
+    *phase = elapsed - *line * context->line_length;
+  } else {
+    *line = elapsed / context->line_length;
+    *phase = elapsed % context->line_length;
+  }
+}
+
+/* The classifier is a pure function of the context and fetch time. The
+   positioning tail is deliberately kept inline here: it runs for every
+   collision and an out-of-line call measurably costs the frame. */
+
 ula_snow_fetch
 ula_snow_classify( const ula_snow_context *context, libspectrum_dword time,
                    libspectrum_byte i, libspectrum_byte r )
@@ -130,41 +182,18 @@ ula_snow_classify( const ula_snow_context *context, libspectrum_dword time,
   ula_snow_fetch fetch = { ULA_SNOW_NONE, 0, 0, 0, 0, 0 };
   libspectrum_dword elapsed, line, phase;
   unsigned int column;
-  int banked;
+  int banked = snow_machine_banked( context->machine );
 
-  switch( context->machine ) {
-  case LIBSPECTRUM_MACHINE_16:
-  case LIBSPECTRUM_MACHINE_48:
-    banked = 0;
-    break;
-  case LIBSPECTRUM_MACHINE_128:
-  case LIBSPECTRUM_MACHINE_PLUS2:
-    banked = 1;
-    break;
-  default:
-    return fetch;
-  }
-
-  if( !context->refresh_contended || context->refresh_page < 0 ||
-      context->refresh_page > 7 || !( context->refresh_page & 1 ) ||
-      ( context->screen_page != 5 && context->screen_page != 7 ) )
-    return fetch;
-  if( !banked && ( context->refresh_page != 5 || context->screen_page != 5 ) )
-    return fetch;
-  if( !( i >= 0x40 && i < 0x80 ) && !( banked && i >= 0xc0 ) )
-    return fetch;
+  if( banked < 0 ) return fetch;
+  if( !snow_pages_collide( banked, context->refresh_page,
+                           context->screen_page,
+                           context->refresh_contended ) ) return fetch;
+  if( !snow_i_eligible( banked, i ) ) return fetch;
   if( !context->line_length || time >= context->frame_length ||
       time < context->screen_start ) return fetch;
 
   elapsed = time - context->screen_start;
-  if( context->line_magic ) {
-    line = (libspectrum_dword)(
-      ( (libspectrum_qword)elapsed * context->line_magic ) >> 40 );
-    phase = elapsed - line * context->line_length;
-  } else {
-    line = elapsed / context->line_length;
-    phase = elapsed % context->line_length;
-  }
+  snow_line_phase( context, elapsed, &line, &phase );
   if( line >= 192 || phase >= 128 ) return fetch;
 
   /* Third/fifth T-states of the ULA's eight-T-state group, numbered from
@@ -178,6 +207,8 @@ ula_snow_classify( const ula_snow_context *context, libspectrum_dword time,
   default: return fetch;
   }
 
+  /* On banked machines a replace reads from the page the port last
+     selected into $4000, refreshed by the screen-page rule. */
   column = ( phase / 8 ) * 2;
   fetch.line = line;
   fetch.column = column + ( fetch.effect == ULA_SNOW_DUPLICATE );

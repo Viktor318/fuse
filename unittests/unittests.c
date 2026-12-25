@@ -5586,6 +5586,7 @@ unittests_run( void )
   if( machine_select( LIBSPECTRUM_MACHINE_48 ) ) return r + 1;
   r += ula_snow_refresh_unittest();
   r += ula_snow_render_unittest();
+  r += spec128_paging_unittest();
   r += z80_halt_unittest();
   r += rzx_post_interrupt_autosave_test();
   r += rzx_retrigger_autosave_test();

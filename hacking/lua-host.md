@@ -129,10 +129,10 @@ fuse.settings { late_timings = false }
 A runtime timing change without permission fails without changing settings or
 resetting the CPU, including a request that also changes other settings. Machine
 reselection and soft/hard resets retain the chosen timing variant; shifts do not
-accumulate. SZX loading restores the timing value supported by libspectrum:
-currently its reader honours alternate timings for 16K, 48K and 128K, but ignores
-the flag for +2/+3 (restoring early timings). Do not assume those models' SZX
-round trips preserve this setting. The effective value is included as
+accumulate. The SZX format defines the alternate-timings flag only for the
+16K, 48K and 128K models; loading a +2/+2A/+3 SZX therefore restores early
+timings and those models' SZX round trips do not preserve this setting. The
+effective value is included as
 `settings.late_timings` in `result.json`, including runs without media capture.
 
 Open keeps current host joystick mappings when a snapshot offers replacements.

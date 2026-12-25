@@ -65,7 +65,7 @@ def verify(rows, pc, late):
     fetches = {}
     for y in range(192):
         for pair in range(16):
-            origin = 14336 + late + y * 224 + pair * 8
+            origin = 14335 + late + y * 224 + pair * 8
             fetches[origin + 2] = (1, y, pair * 2)
             fetches[origin + 4] = (2, y, pair * 2 + 1)
     columns = {1: Counter(), 2: Counter()}
@@ -76,9 +76,10 @@ def verify(rows, pc, late):
         assert (row['effect'], row['line'], row['column']) == wanted, row
         if row['effect']:
             columns[row['effect']][row['column']] += 1
-    # 48K hardware photographs independently locate the early-pattern streaks.
-    assert set(columns[1]) == ({12, 26} if late else {0, 14, 28})
-    assert set(columns[2]) == ({9, 23} if late else {11, 25})
+    # The late variant is spatially compatible with the 48K photos. Their
+    # actual timing/binary remains unknown; this does not classify the machines.
+    assert set(columns[1]) == ({0, 14, 28} if late else {2, 16})
+    assert set(columns[2]) == ({11, 25} if late else {13, 27})
     assert all(value == 576 for counts in columns.values() for value in counts.values())
     return {str(k): dict(v) for k, v in columns.items()}
 

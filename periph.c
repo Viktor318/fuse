@@ -32,6 +32,7 @@
 #include "debugger/debugger.h"
 #include "event.h"
 #include "fuse.h"
+#include "machines/spec128.h"
 #include "periph.h"
 #include "peripherals/if1.h"
 #include "peripherals/disk/disciple.h"
@@ -294,26 +295,39 @@ struct peripheral_data_t {
   /* Set once a ZX-BUS device has claimed the transfer; later responses
      are suppressed as the real daisy chain would. */
   int stop;
+
+  /* Only clocked classic-128 transfers delay the single bank-register
+     response. Keep this on the transfer's stack, not in machine state. */
+  int defer_bank;
+  periph_port_write_function deferred_write;
 };
+
+static periph_port_write_function
+writeport_response( libspectrum_word port, libspectrum_byte b, int defer_bank );
 
 /* Read a byte from a port, taking the appropriate time */
 libspectrum_byte
 readport( libspectrum_word port )
 {
   libspectrum_byte b;
+  periph_port_write_function deferred = NULL;
 
   ula_contend_port_early( port );
   ula_contend_port_late( port );
   b = readport_internal( port );
 
-  /* Very ugly to put this here, but unless anything else needs this
-     "writeback" mechanism, no point producing a general framework */
+  /* Keep the classic read-writeback mechanism local. Preserve its input
+     sample and other responses; only the bank latch waits for completion. */
   if( ( port & 0x8002 ) == 0 &&
       ( machine_current->machine == LIBSPECTRUM_MACHINE_128   ||
 	machine_current->machine == LIBSPECTRUM_MACHINE_PLUS2    ) )
-    writeport_internal( 0x7ffd, b );
+    deferred = writeport_response( 0x7ffd, b, 1 );
 
   tstates++;
+  if( deferred ) {
+    spec128_memoryport_prepare_write( b );
+    deferred( 0x7ffd, b );
+  }
 
   return b;
 }
@@ -406,9 +420,15 @@ periph_merge_floating_bus( libspectrum_byte value, libspectrum_byte attached,
 void
 writeport( libspectrum_word port, libspectrum_byte b )
 {
+  periph_port_write_function deferred;
+
   ula_contend_port_early( port );
-  writeport_internal( port, b );
+  deferred = writeport_response( port, b, 1 );
   ula_contend_port_late( port ); tstates++;
+  if( deferred ) {
+    spec128_memoryport_prepare_write( b );
+    deferred( port, b );
+  }
 }
 
 /* Write a byte to a specific port response */
@@ -422,7 +442,15 @@ write_peripheral( gpointer data, gpointer user_data )
   
   if( port->write && !callback_info->stop &&
       ( ( callback_info->port & port->mask ) == port->value ) ) {
-    port->write( callback_info->port, callback_info->value );
+    /* IC31 samples the trailing BANK edge on the original 128/+2.
+       Queue only a response which actually won dispatch, not a second
+       decode of the address. Other devices on an alias retain their phase. */
+    if( callback_info->defer_bank && private->type == PERIPH_TYPE_128_MEMORY &&
+        ( machine_current->machine == LIBSPECTRUM_MACHINE_128 ||
+          machine_current->machine == LIBSPECTRUM_MACHINE_PLUS2 ) )
+      callback_info->deferred_write = port->write;
+    else
+      port->write( callback_info->port, callback_info->value );
     if( private->bus == PERIPH_BUS_ZXBUS && zxbus_present() )
       callback_info->stop = 1;
   }
@@ -431,6 +459,13 @@ write_peripheral( gpointer data, gpointer user_data )
 /* Write a byte to a port, taking no time */
 void
 writeport_internal( libspectrum_word port, libspectrum_byte b )
+{
+  /* Host/debugger/trap writes have no clocked BANK edge to defer. */
+  (void)writeport_response( port, b, 0 );
+}
+
+static periph_port_write_function
+writeport_response( libspectrum_word port, libspectrum_byte b, int defer_bank )
 {
   struct peripheral_data_t callback_info;
 
@@ -441,8 +476,11 @@ writeport_internal( libspectrum_word port, libspectrum_byte b )
   callback_info.port = port;
   callback_info.value = b;
   callback_info.stop = 0;
-  
+  callback_info.defer_bank = defer_bank;
+  callback_info.deferred_write = NULL;
+
   g_slist_foreach( ports, write_peripheral, &callback_info );
+  return callback_info.deferred_write;
 }
 
 /*

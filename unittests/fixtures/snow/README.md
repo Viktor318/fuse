@@ -38,7 +38,7 @@ Requires Python 3 and Pillow (no numpy, network access or emulator needed):
 
 ```sh
 python3 unittests/fixtures/snow/hardware_oracles.py \
-  '/Users/fred/Downloads/Spectrum Computing • Emulators that emulate the "snow effect".webarchive'
+  '/path/to/saved/Spectrum Computing - Emulators that emulate the snow effect.webarchive'
 python3 -m unittest discover -s unittests/fixtures/snow -p 'test_*.py'
 ```
 
@@ -102,9 +102,10 @@ patterns (e.g. ULA128), not an assertion based on adjacent colour similarity.
 
 ## Program identity and early/late timing
 
-Every photograph's early/late timing variant remains **unknown**. Run both
-variants later and report any match as an inference until independently confirmed.
-Do not tune the crop, expectations or collision model to make one variant match.
+Every photograph's early/late timing variant remains **unknown** and can change
+with operating temperature. Acceptance is a match in **either** variant, not
+identification of a machine's phase. Do not tune the crop, expectations or
+collision model to make one variant match.
 
 The supplied archive `Snow Hold (2025-05-27)(Woodmass, Mark)[!].zip` contains
 `snowhold.tap` (518 bytes, SHA-256
@@ -115,10 +116,12 @@ from the source, not independently resolvable photographic scanlines. It sets
 I=$40, initialises R, and schedules the scan loop at T-state 14335. These are
 subsequent timing-test inputs, not facts deduced from the photographs.
 
-The opening post names Snow Hold, and the following reply supplies a similarly
-named ZIP, but the photos do not authenticate their exact executing binary.
-Keep that provenance limitation explicit before phase/byte-exact qualification.
-The 128K picture is observational because this source's schedule is 48K-specific.
+The photo contributor directly confirmed the executing application by
+supplying the Snow Hold program. This resolves the earlier
+binary-identity caveat for the three primary photographs. The 128K picture stays
+observational because the program's schedule is 48K-specific, not because its
+binary is unknown. Byte-aligned columns separated by four or more columns are
+definitively distinguishable despite the +/-2px crop uncertainty.
 6268 has only three coloured bands with short striped tails below each; neither
 its version nor its full active boundary can be established from the archive.
 Obtain test hashes/loading procedure and machine timing diagnostics from the
@@ -192,9 +195,9 @@ supplied assembly: 33 refreshes per 224-T-state row, including prefix fetches.
 Both variants retain CSV, Lua, result JSON and an aggregate `analysis.json`.
 Truncation is an assertion failure, not a qualified partial trace.
 
-Early replacement columns are 0, 14, 28, matching the qualitative photographs;
-late replacement columns are 12, 26. Predicted duplicate targets are 11, 25
-(early) and 9, 23 (late). Each listed column occurs 576 times over three active
+Late replacement columns are 0, 14, 28, matching the qualitative photographs;
+early replacement columns are 2, 16. Predicted duplicate targets are 11, 25
+(late) and 13, 27 (early). Each listed column occurs 576 times over three active
 displays. These are classifier/assembly predictions, not rendered confirmation
 or a new hardware duplicate-byte oracle. Do not use them to overwrite the
 independent photographic expectations. Hardware timing variants remain unknown.
@@ -243,9 +246,76 @@ repeats, restoration/control pairs, three photographic contact sheets and
 analysis.json. Missing inputs and failed CPU/RAM/restoration assertions fail
 explicitly; no zero-hit fixture is silently declared hardware-correct.
 
-See `hacking/ula-snow-qualification.md` for methods, exact results and limits:
-48K early matches the two 48K photos' coarse 0/14/28 gap geometry, late does not;
-neither 128 candidate matches the observational 128 photo. ULA128 has no hits in
-either variant and remains an unresolved timing/fixture qualification issue
-(fuse-du5c.13), not a successful duplicate test. No photographic RGB golden or
-new production timing constant is inferred from these measurements.
+The adopted first-contention origin exercises 1544 ULA128
+duplicates/frame in both timing variants.
+Its 48K **late** case matches 0/14/28 (early gives 2/16), and both 128 Snow Hold
+cases match 2/10/16/28. These are definitive byte-column pattern matches under
+the either-variant criterion. The contributor confirmed the Snow Hold binary; the captured
+phase remains unknown. These are not photographic RGB goldens or a calibrated
+physical measurement of the absolute 128K group origin; see
+`hacking/ula-snow.md` for the adopted design decision and its limits.
+
+## ULA128 original-entry timing audit (alignment verified)
+
+```sh
+python3 unittests/fixtures/snow/ula128_alignment.py ./fuse-lua ./roms
+```
+
+Runs the original locally SHA-pinned TAP through fresh early/late loads with
+and without tape traps, verifies its entire main program is loaded, settles
+200 frames and audits four traced frames. It checks IRQ/delay-loop timing,
+active NOP/ED/OUT spacing against the published N:1,C:3 rule, R increments and
+physical refresh mapping. Output defaults to ignored `alignment-output/`;
+`--output` overrides it. Inputs are only read, never patched or clock-shifted.
+
+The audit confirms the original test stage and exercises its double effect
+without changing CPU timing or program bytes. It does **not** claim a physical
+128K ULA phase calibration or passing hardware result. The supporting
+clock-domain cross-check is an independent software bridge against pinned
+reference Z80/ULA components; the probe is not included in this tree, is not
+built or linked into Fuse, and software evidence is not a calibrated physical
+capture.
+
+## Forum test clock-convention audit
+
+```sh
+python3 unittests/fixtures/snow/forum_timing.py ./fuse-lua ./roms \
+  --programs /path/to/unpacked/zxtests-3p \
+  --output unittests/fixtures/snow/forum-output \
+  --reference-executable /path/to/pre-rendering/fuse-lua
+```
+
+This optional, host-read-only investigation pins the publicly linked btime,
+stime and ptime TAPs. It loads them afresh, uses their normal Q/A controls,
+verifies code and runtime parameters, and measures the advertised-T/core-time
+relationship with actual IRQ overruns. All 60 cases are snow-free by design.
+Paired controls normally require identical CPU/settings, SZX, PNG and complete
+CSV. When comparing the bank-edge implementation to an older executable,
+`--allow-paging-image-changes` explicitly permits and records ptime-only PNG
+changes. All CPU/settings/SZX/CSV and other-image checks remain strict; the
+flag requires `--reference-executable` and does not declare paging images
+hardware-correct.
+No CPU clock, instruction timing, memory or entrypoint is patched by the host.
+
+The 48/128/+2 early/late btime/stime boundaries match the published numerical
+hardware references. They establish a test-to-core coordinate translation,
+not a physical snow/RAS window. The pinned 1079-byte ptime disagrees with the
+forum's corrected hardware report, which calls its file 1709 bytes. The source
+contains the stated eight-T correction and rebuilds byte-identically at the
+machine-code level, so size alone does not prove obsolescence or identity.
+That discrepancy also occurs in the no-snow control; it is not a new candidate
+regression. See the report for hashes, exact measurements and remaining limits.
+Media, source archives and generated evidence are not distributed.
+
+`--paging-sweep` expands the 60 default cases to 134, sampling 20 advertised
+ptime settings on 128/+2 early/late. It records, rather than removes, natural
+IRQ overruns: several advertised settings can collapse to one actual cycle
+entry, so do not infer phase coverage or a literal late+1 shift from labels.
+The main worktree combines selected bank-edge
+dispatch with byte-phase fetch ownership derived from an independent
+half-clock bridge against pinned reference components. It preserves completed bytes and handles mixed old-bitmap/
+new-attribute pairs, rather than using the rejected current-chunk shortcut.
+All 80 paging hardware width/blue vectors match. The relative half-clock bridge
+is software evidence; absolute physical phase calibration is not claimed.
+This is the best-supported design constant,
+not a calibrated hardware timestamp; see `hacking/ula-snow.md`.

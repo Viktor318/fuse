@@ -6,8 +6,8 @@
     "geometry_logical_pixels": 2,
     "crt_effects": "Perspective fit does not remove CRT barrel distortion, scanlines, motion or analogue ringing",
     "rgb": "Do not compare exact RGB values or infer palette amplitudes from photographs",
-    "timing_variant": "Unknown for every reference; never assign from visual match alone without stating inference",
-    "test_binary": "Thread names Snow Hold but does not authenticate the exact TAP used for each photograph"
+    "timing_variant": "Unknown and temperature-dependent per photograph; acceptance is a column match in either variant, not identification of the machine phase",
+    "test_binary": "Alessandro supplied the executing Snow Hold app directly to the user; 128K schedule semantics remain observational because the app is 48K-timed"
   },
   "references": [
     {

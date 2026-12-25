@@ -12,18 +12,28 @@ contention delay. An exclusive M1-end timestamp must be reduced by one. Do not
 pass the instruction start, uncontented schedule, or an ordinary memory read
 sampling time. Do not add contention for the refresh address itself.
 
-The ULA eight-T-state group origin comes from:
+**Adopted design:** the group is bound to the nominal first
+six-T contention slot, following the independent half-clock component bridge
+and definitive photographed column matches. This changes the collision
+coordinate, not CPU timing. It is the explicitly allowed best-supported
+design choice, **physically unqualified**, not a calibration certificate.
+
+The eight-T-state group origin comes from:
 
 ```c
 machine_current->line_times[ DISPLAY_BORDER_HEIGHT ] +
-  4 * DISPLAY_BORDER_WIDTH_COLS
+  4 * DISPLAY_BORDER_WIDTH_COLS - 1
 ```
 
 `line_times[]` marks the left edge of Fuse's displayed **border**, not the first
-active pixel. The expression above gives 14336 for early 48K and 14362 for early
-128K/+2. Existing late timings add exactly one. Do not add another late-timing
-correction. The contention origin is one T-state earlier and must not be used
-as this group's origin.
+active pixel. Subtracting one gives 14335 for early 48K and 14361 for early
+128K/+2. Existing late timings add exactly one; do not add another adjustment.
+This is a group phase reference, not a claim that /RAS latches at that instant,
+and it does not add a refresh wait. The earlier contract used the first-pixel
+coordinate one T later. The supporting clock-domain cross-check is an
+independent software bridge against pinned reference Z80/ULA components (the
+probe is not included in this tree); an independent software clock-domain
+cross-check is not itself a calibrated physical 128K capture.
 
 The third T-state (zero-based phase 2) causes snow on the even column; the fifth
 (zero-based phase 4) duplicates the even fetch into the odd column. Other phases,
@@ -32,10 +42,13 @@ T-states; scanlines have 224 T-states on 16/48K and 228 on 128K/+2.
 
 Example timing anchors, independent of classifier arithmetic: Snow Hold's M1s
 at 14335, 14391 and 14447 have fourth T-states at 14338, 14394 and 14450. Their
-replacement columns are 0, 14 and 28, agreeing with the qualitative 48K hardware
-photographs. This checks the convention; it is **not** full CPU/photographic
-qualification, which requires fixture/version-qualified hardware comparisons.
-Timing variants of the photographed machines remain unknown.
+replacement columns with the **late** setting are 0, 14 and 28, definitively
+matching the byte-column pattern of the 48K photographs. Early instead gives
+2/16 from the other M1s. The photograph contributor confirmed the supplied
+Snow Hold binary is the program behind the photographs. Captured early/late
+phase remains unknown and can vary with operating temperature; acceptance is
+a match in either variant, not naming that machine's phase. Exact RGB/bitmap
+equality and absolute physical calibration are not inferred.
 
 ## Eligibility and mapping contract
 
@@ -87,7 +100,7 @@ rereading these addresses from changed RAM at frame-render time.
 `ula_snow_unittest()` runs in the normal internal test suite. Its reference
 builds an event schedule by enumerating rows and even columns, rather than
 calling production timing helpers. It uses independently fixed absolute group
-origins, a literal banking matrix, arithmetic attribute addresses, and explicit
+candidate origins, a literal banking matrix, arithmetic attribute addresses, and explicit
 bit placement for bitmap addresses.
 
 Coverage includes:
@@ -103,6 +116,9 @@ Coverage includes:
 
 Run `make check` or `./fuse --unittests` after building. No external TAP, image
 processing dependency or photographic image is required for these tests.
+The reference independently enumerates the chosen timing/address contract;
+it does not independently establish the physical 128K group origin. Passing
+these tests do not establish a calibrated absolute physical 128K origin.
 
 ## Evidence and limitations
 
@@ -113,12 +129,12 @@ its corrected seven-bit substitution and April 2023 banking table, rather than
 the older whole-low-byte description reproduced elsewhere.
 
 Independent visual observations and uncertainties are recorded in
-`unittests/fixtures/snow/`. The user's book scan, Chapter 23 pp246–248,
+`unittests/fixtures/snow/`. A book scan, Chapter 23 pp246–248,
 corroborates refresh/RAS interference but does not establish absolute phase
 constants or 128K banking. Die netlist emu-russia/ula @2921a09 and board model
 antirez/c64-hw-simulator @4d264bb provide useful circuit cross-checks, not yet
-qualified independent snow simulators. Their caveats are recorded on Beads
-fuse-du5c.4/.5/.7. No third-party implementation code was copied into this model.
+qualified independent snow simulators.
+No third-party implementation code was copied into this model.
 
 The test oracle is independent **code**, but intentionally tests the same
 published hardware hypothesis. Passing it does not establish unmeasured silicon
@@ -160,11 +176,14 @@ interrupt modes, NMI, RAM mapping versus ROM overlays, 128K odd/even banks,
 cycles, R and unchanged RZX offsets. Tests also run with `--enable-smallmem`;
 Snow Hold CSVs are byte-identical in both decoder configurations.
 
-Existing HALT bookkeeping retains the PC at the HALT opcode for repeated fetches,
-where hardware presents the following address. The diagnostic PC reports that
-existing core fetch PC; within-page HALT refresh timing/counts are covered, but
-opcode-address contention at a RAM boundary remains a separate pre-existing
-core issue. Do not interpret this work as correcting that boundary behaviour.
+The separate HALT dummy-fetch correction now uses the actual HALT+1 bus address for
+contention, reads, peripheral M1 decoding and diagnostics; fetched data is ignored.
+Fuse's architectural/debugger/snapshot PC remains parked on the HALT opcode for
+compatibility, with the existing one increment on IRQ/NMI exit. Repeated-HALT
+trace `pc` therefore differs from the architectural PC by one (with wrap). This
+is a real bus correction, not an invented diagnostic address. Boundary timings
+intentionally change; the snow-origin adjustment itself never retimed the CPU.
+See `hacking/z80-halt-fetch.md` for specification, independent probe and tests.
 
 ## Lua diagnostic capture
 
@@ -202,23 +221,25 @@ Independent fetch-event enumeration predicts:
 
 | Variant | Replacement columns | Duplicate target columns |
 | --- | --- | --- |
-| Early | 0,14,28 | 11,25 |
-| Late | 12,26 | 9,23 |
+| Early | 2, 16 | 13, 27 |
+| Late | 0, 14, 28 | 11, 25 |
 
-Each listed column occurs 576 times (192 lines x 3 frames). The early replacement
-pattern agrees with both 48K photographs. Duplicate columns and the late pattern
-are model/assembly predictions, not new independently measured hardware facts.
-The photographed machines' timing variants remain unclassified; full rendered
-hardware comparison is still later work.
+Each listed column occurs 576 times (192 lines x 3 frames). The late
+replacement pattern agrees with both 48K photographs. Duplicate columns and
+the early pattern are model/assembly predictions, not new independently
+measured hardware facts. The photographed machines' timing variants remain
+unclassified; full rendered hardware comparison is documented in
+`unittests/fixtures/snow/README.md`.
 
 Before default-on rendering was added, a paired five-repeat, 50000-frame
 snapshot replay against a saved pre-hook
 83ab8fb5 executable measured median ratios after/before: fast I=$3F 1.020,
-fast I=$40 0.997, contended I=$3F 0.967, contended I=$40 0.992. CPU states matched exactly. Process timing includes startup
-and is host/layout sensitive, so these are observations, not a guarantee of zero
-cost. The initial per-refresh out-of-line disabled path was measurably slower and
-was replaced by the optional threaded check. Default-on rendering has its own active path and needs separate performance
-qualification, described below.
+fast I=$40 0.997, contended I=$3F 0.967, contended I=$40 0.992. CPU states
+matched exactly. Process timing includes startup and is host/layout sensitive,
+so these are observations, not a guarantee of zero cost. The initial
+per-refresh out-of-line disabled path was measurably slower and was replaced by
+the optional threaded check. Default-on rendering has its own active path and
+needs separate performance qualification, described below.
 
 ## Frame-local rendering
 
@@ -228,14 +249,30 @@ colour parsing, FLASH/BRIGHT, redraw caching, dirty rectangles, scalers and
 logical capture use the existing path. No screen-memory byte is patched.
 
 A replacement captures its selected physical RAM page and both source bytes in
-the refresh callback, before any later opcode writes or bank changes. A
-duplicate commits through the even chunk and copies its latched low 16 bits from
-`display_last_screen`, including any override. The first fetch lies inside the
-same M1 as the duplicate refresh, with no intervening CPU write. This makes the
-existing deferred renderer a valid source latch in the current instruction/event
-model; it does not assume independent DMA can run between those phases. Fetch
-coordinates, not global `tstates`, are used for that commit because IRQ/NMI
-callbacks observe the refresh before advancing their entry-cycle clock.
+the refresh callback, before any later opcode writes or bank changes. A duplicate
+retains the preceding even-column **address**, then re-reads RAM from the current
+video page (5 or 7). It never replays the rendered first chunk, including any
+existing override. This follows the address-latch description and video-page
+rule from the hardware discussion cited under Evidence, consistent with the
+updated bank table.
+
+The even fetch is also committed to display history, but that cache is not the
+second burst's data source. Both bursts lie within the current instruction's
+protected interval: the CPU cannot store to these bytes or change the bank
+before the remaining fetch. Independent DMA and history spanning untimed host
+edits are not assumed. Fetch coordinates, not global `tstates`, are used for the
+first display commit because IRQ/NMI callbacks observe refresh before advancing
+their entry-cycle clock.
+
+A selected, clocked 128/+2 bank response now prepares the normal display fetches
+before committing at I/O completion. The independent raw half-clock bridge gives
+bitmap/attribute latch order 3.5/4.5/5.5/6.5 T after the first six-T slot. Completed
+pairs are committed; a half-fetched pair retains its old bitmap and uses the new
+page's attribute. The critical frontier is monotonic even when fetches lead the
+pixel beam. Untimed writes keep the original immediate state-setting path.
+The same frame-local storage handles partial normal fetches, without labelling
+them as snow trace events. See `unittests/fixtures/snow/README.md` for
+reproduction and limits.
 
 Overrides mark clean targets maybe-dirty. A target already committed by an eager
 critical flush is corrected immediately; later RAM writes cannot replace its
@@ -255,7 +292,7 @@ of its pre-save pixel history. Allow complete settling frames for comparisons.
 
 `unittests/ula_snow_render.c` checks captured bytes and unchanged RAM, redraws
 without target writes, subsequent clean restoration, writes behind the beam,
-first/last screen chunks, duplicate latching (including an existing override),
+first/last screen chunks, address-based duplication independent of overrides,
 real 128K bank/screen changes, skipped presentation, reset, in-memory snapshot
 restore and unsupported-profile switching. These run without external TAPs.
 
@@ -275,19 +312,18 @@ images. Thus a correct location alone cannot hide dirty-restoration or RAM
 pollution bugs. These are functional checks, not emulator-derived hardware
 goldens, and do not alter `expectations.json`.
 
-All ten initial TAP workflows still have byte-identical CPU/settings and SZX
-state versus baseline. Seven captured PNGs change; snow.tap late and ULA128 in
-both timings do not. A three-frame ULA128 early trace has 34743 eligible refreshes
-and zero classified collisions at its retained stage. This needs fixture-stage/
-phase qualification before claiming ULA128 coverage; unchanged pixels alone
-are not a rendering verdict. Hardware qualification is now documented in
-`hacking/ula-snow-qualification.md`: 48K early has photographic spatial support,
-but 128K sign-off remains blocked by fuse-du5c.13. No exact RGB/byte match or
-photographed machine timing classification is inferred.
+Hardware qualification status, methods and limits are documented in
+`unittests/fixtures/snow/README.md`. In summary: the adopted first-contention
+origin exercises the original ULA128 double effect (1544 duplicates per frame
+in both timing variants) and matches the photographed byte columns — 48K
+photographs with the late variant (0/14/28) and the 128K photograph in both
+variants (2/10/16/28) — with unchanged CPU state, screen RAM and SZX bytes.
+Column-pattern acceptance is asserted by `qualify.py` for the primary
+photographs under the either-variant rule. This is a best-supported,
+documented design choice, **not** a claim of physical calibration or exact
+RGB/byte equality.
 
-Initial three-pair, 50000-frame process benchmarks versus ec4d7cec measure ratios
-1.019 fast I=$3F, 1.980 fast I=$40, 0.981 slow I=$3F, 1.305 slow I=$40, with identical
-CPU state. Normal-I overhead is small in these samples, but continuously eligible
-I=$40 can be substantially more expensive. These shared-host measurements are
-not a final budget: retain them for fuse-du5c.9 rather than calling the affected
-path free. No floating-bus behaviour was changed.
+Initial process benchmarks measure a small overhead for ordinary I values,
+while continuously eligible contended I=$40 can be substantially more
+expensive; these shared-host measurements are observations, not a final
+budget. No floating-bus behaviour was changed.

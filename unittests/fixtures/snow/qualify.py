@@ -20,6 +20,18 @@ from hardware_oracles import bright_colour, measurements, rectify
 ROOT = Path(__file__).resolve().parent
 
 
+def photographic_matches(comparisons):
+    """Require the independent byte-column pattern in either timing variant."""
+    result = {}
+    for attachment in (6190, 6191, 6192):
+        matches = [r['case'] for r in comparisons if r['attachment'] == attachment
+                   and r['observed']['dominant_gap_columns'] == r['expected_gap_columns']]
+        if not matches:
+            raise AssertionError('No timing variant matches photograph %d columns' % attachment)
+        result[attachment] = matches
+    return result
+
+
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -98,7 +110,7 @@ def streak_coverage(image, columns, margin=2):
 
 
 def trace_summary(path, machine, late):
-    origin, length = (14336, 224) if machine == '48' else (14362, 228)
+    origin, length = (14335, 224) if machine == '48' else (14361, 228)
     origin += late
     effects, columns, phases = Counter(), Counter(), Counter()
     records = 0
@@ -113,8 +125,8 @@ def trace_summary(path, machine, late):
             if (elapsed >= 0 and elapsed // length < 192 and elapsed % length < 128
                     and int(row['contended']) and int(row['refresh_page']) >= 0):
                 phases[elapsed % length % 8] += 1
-    return dict(records=records, effects=dict(effects), effect_columns=dict(columns),
-                active_contended_phases=dict(phases))
+    return dict(group_origin=origin, records=records, effects=dict(effects),
+                effect_columns=dict(columns), active_contended_phases=dict(phases))
 
 
 def main():
@@ -263,13 +275,14 @@ fuse.run{frames=20}
                                         image, expected['gap_corruption_columns']),
                                     photo_colour_gap_energy_in_expected_intervals=streak_coverage(
                                         photo_images[attachment], expected['gap_corruption_columns'])))
+    accepted = photographic_matches(comparisons)
     for attachment in (6190, 6191, 6192):
         model = '128' if attachment == 6192 else '48'
         sheet = Image.new('RGB', (1536, 420), 'white')
         draw = ImageDraw.Draw(sheet)
         images = [photo_images[attachment]] + [active(args.output / ('snowhold-' + model + '-' + variant + '-01') / 'screen.png')
                                               for variant in ('early', 'late')]
-        for col, (image, title) in enumerate(zip(images, ['Photo %d (timing/binary unknown)' % attachment,
+        for col, (image, title) in enumerate(zip(images, ['Photo %d (Snow Hold confirmed; phase unknown)' % attachment,
                                                         'Supplied TAP, early', 'Supplied TAP, late'])):
             sheet.paste(image.resize((512, 384), Image.Resampling.NEAREST), (col*512, 28))
             draw.text((col*512+4, 6), title, fill='black')
@@ -279,6 +292,7 @@ fuse.run{frames=20}
                   hardware_expectations_sha256=sha(ROOT / 'expectations.json'),
                   frames=args.frames, photo_measurements=photo_report, cases=cases,
                   photographic_comparisons=comparisons,
+                  photographic_acceptance=accepted,
                   limits=expectations['uncertainties'])
     (args.output / 'analysis.json').write_text(json.dumps(report, indent=2)+'\n')
 

@@ -62,7 +62,7 @@ ula_snow_observe( libspectrum_dword time, libspectrum_byte i,
   refresh.context.machine = machine_current->machine;
   refresh.context.screen_start =
     machine_current->line_times[DISPLAY_BORDER_HEIGHT] +
-    4 * DISPLAY_BORDER_WIDTH_COLS;
+    4 * DISPLAY_BORDER_WIDTH_COLS - 1;
   refresh.context.line_length = machine_current->timings.tstates_per_line;
   refresh.context.frame_length = machine_current->timings.tstates_per_frame;
   refresh.context.refresh_page = mapping->source == memory_source_ram ?
@@ -71,13 +71,13 @@ ula_snow_observe( libspectrum_dword time, libspectrum_byte i,
   refresh.context.screen_page = memory_current_screen;
   refresh.fetch = ula_snow_classify( &refresh.context, time, i, r );
   if( render_active && refresh.fetch.effect != ULA_SNOW_NONE ) {
-    if( refresh.fetch.effect == ULA_SNOW_REPLACE ) {
-      data = RAM[refresh.fetch.page][refresh.fetch.pixel_offset];
-      attr = RAM[refresh.fetch.page][refresh.fetch.attr_offset];
-    } else {
-      display_snow_latch_first( refresh.fetch.column - 1, refresh.fetch.line,
-                                &data, &attr );
-    }
+    if( refresh.fetch.effect == ULA_SNOW_DUPLICATE )
+      display_snow_commit_first( refresh.fetch.column - 1, refresh.fetch.line );
+    /* A duplicate retains the first burst's video address, not its data.
+       The classifier supplies that even-column address and CURRENT video
+       page. Never replay the renderer's previous bitmap/attribute bytes. */
+    data = RAM[refresh.fetch.page][refresh.fetch.pixel_offset];
+    attr = RAM[refresh.fetch.page][refresh.fetch.attr_offset];
     display_snow_set_chunk( refresh.fetch.column, refresh.fetch.line, data, attr );
   }
   if( refresh_observer ) refresh_observer( &refresh, refresh_user );
@@ -122,7 +122,9 @@ ula_snow_classify( const ula_snow_context *context, libspectrum_dword time,
   if( line >= 192 || phase >= 128 ) return fetch;
 
   /* Third/fifth T-states of the ULA's eight-T-state group, numbered from
-     one in the hardware account. Do not use the contention table's origin.
+     one in the hardware account. The group is anchored to the first six-T
+     contention slot, not the renderer's first-pixel coordinate one T later.
+     This is a phase reference only: never contend the refresh itself.
      See hacking/ula-snow.md for the absolute timestamp convention. */
   switch( phase & 7 ) {
   case 2: fetch.effect = ULA_SNOW_REPLACE; break;

@@ -8,10 +8,27 @@ import zlib
 
 from PIL import Image, ImageDraw
 
-from qualify import active, features, ram_pages, spatial, streak_coverage, trace_summary
+from qualify import (active, features, photographic_matches, ram_pages, spatial,
+                     streak_coverage, trace_summary)
+from ula128_alignment import audit, next_out_refresh, program_payload
 
 
 class QualificationTools(unittest.TestCase):
+    def test_either_timing_variant_satisfies_photographic_columns(self):
+        rows = [dict(attachment=a, case=v, expected_gap_columns=[0, 14, 28],
+                     observed=dict(dominant_gap_columns=cols))
+                for a in (6190, 6191, 6192)
+                for v, cols in [('early', [2, 16]), ('late', [0, 14, 28])]]
+        self.assertEqual(photographic_matches(rows),
+                         {6190: ['late'], 6191: ['late'], 6192: ['late']})
+
+    def test_missing_column_match_is_not_qualified(self):
+        rows = [dict(attachment=a, case='late', expected_gap_columns=[0, 14, 28],
+                     observed=dict(dominant_gap_columns=[0, 14, 28] if a != 6192 else [2, 16]))
+                for a in (6190, 6191, 6192)]
+        with self.assertRaisesRegex(AssertionError, '6192'):
+            photographic_matches(rows)
+
     def test_spatial_edges_and_gap_sampling(self):
         normal = Image.new('RGB', (256, 192))
         snow = normal.copy()
@@ -82,12 +99,58 @@ class QualificationTools(unittest.TestCase):
             with path.open('w') as output:
                 writer = csv.writer(output)
                 writer.writerow(['time', 'effect', 'column', 'contended', 'refresh_page'])
-                writer.writerow([14363 + 228 + 2, 1, 0, 1, 7])
-                writer.writerow([14363 + 228 + 4, 0, 0, 0, -1])
+                writer.writerow([14362 + 228 + 2, 1, 0, 1, 7])
+                writer.writerow([14362 + 228 + 4, 0, 0, 0, -1])
             report = trace_summary(path, '128', True)
+            self.assertEqual(report['group_origin'], 14362)
             self.assertEqual(report['records'], 2)
             self.assertEqual(report['active_contended_phases'], {2: 1})
             self.assertEqual(report['effect_columns'], {'1:0': 1})
+
+
+class AlignmentTools(unittest.TestCase):
+    def test_original_block_extraction(self):
+        code = bytes(9152)
+        block = (9154).to_bytes(2, 'little') + b'\xff' + code + b'\xff'
+        self.assertEqual(program_payload(block), code)
+        for bad in (block[:-1], block[:-1] + b'\x00', block + block, b'\x01\x00\xff'):
+            with self.assertRaises(ValueError):
+                program_payload(bad)
+
+    def test_uncontended_even_port_boundaries(self):
+        self.assertEqual(next_out_refresh(100, False), 108)
+        self.assertEqual(next_out_refresh(14358, False), 14366)
+        self.assertEqual(next_out_refresh(14359, False), 14373)
+        self.assertEqual(next_out_refresh(14369, False), 14381)
+        self.assertEqual(next_out_refresh(14370, True), 14382)
+        t = 14361 + 192*228
+        self.assertEqual(next_out_refresh(t, False), t+8)
+
+    def test_relative_irq_and_io_audit(self):
+        code = bytearray(9152)
+        code[0xa000-0x9c40:0xa002-0x9c40] = b'\xed\x71'
+        code[0xbfea-0x9c40:0xbfed-0x9c40] = b'\xaf\xdb\xfe'
+        rows = []
+        for frame in range(4):
+            events = [(22, 0xffff), (34, 0xfff4), (38, 0xfff5), (48, 0x9c4a)]
+            events += [(58+28*n, 0x9c4d) for n in range(312)]
+            events += [(14365, 0xa000), (14369, 0xa001), (14381, 0xa002), (67233, 0xbfeb)]
+            for time, pc in events:
+                rows.append([time, pc, 0, len(rows) % 128, 254, 7, 1, 0, 0])
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name) / 'refresh.csv'
+            def save():
+                with path.open('w') as output:
+                    writer = csv.writer(output)
+                    writer.writerow(['time', 'pc', 'cycle', 'r', 'i', 'refresh_page',
+                                     'contended', 'effect', 'column'])
+                    writer.writerows(rows)
+            save()
+            self.assertEqual(len(audit(path, code, False)['frames']), 4)
+            rows[-2][0] += 1
+            save()
+            with self.assertRaises(AssertionError):
+                audit(path, code, False)
 
 
 if __name__ == '__main__':

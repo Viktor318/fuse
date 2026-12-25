@@ -161,10 +161,12 @@ ula_snow_unittest( void )
     context.refresh_contended = 1;
     banked = model >= 2;
     for( late = 0; late < 2; late++ ) {
-      /* Independent absolute anchors: display-group start, not contention. */
-      context.screen_start = ( banked ? 14362 : 14336 ) + late;
+      /* Published first six-T contention slots. An independently clocked
+         ULA/Z80 reference places the T4 triggers two/four T later; see the
+         qualification report. This is not the first-pixel coordinate. */
+      context.screen_start = ( banked ? 14361 : 14335 ) + late;
       if( context.screen_start !=
-          libspectrum_timings_top_left_pixel( context.machine ) + late ) return 1;
+          libspectrum_timings_top_left_pixel( context.machine ) + late - 1 ) return 1;
       error += check_profile( context, banked, late );
     }
   }
@@ -172,12 +174,18 @@ ula_snow_unittest( void )
   context.frame_length = 69888; context.refresh_page = 5;
   context.screen_page = 5;
   context.machine = LIBSPECTRUM_MACHINE_48;
-  /* Snow Hold's independently scheduled M1s at 14335, 14391 and 14447
-     have their fourth T-states at these times: the photographed streaks
-     begin at columns 0, 14 and 28, not one group further to the right. */
+  /* Late-timing Snow Hold: the independently scheduled M1s at 14335,
+     14391 and 14447 produce the photographed columns 0/14/28. The photos'
+     actual timing variant and binary identity remain unknown. */
   for( model = 0; model < 3; model++ ) {
     fetch = ula_snow_classify( &context, 14338 + model * 56, 0x40, 0 );
     if( fetch.effect != ULA_SNOW_REPLACE || fetch.column != model * 14 ||
+        fetch.line != 0 ) error++;
+  }
+  context.screen_start = 14335;
+  for( model = 0; model < 2; model++ ) {
+    fetch = ula_snow_classify( &context, 14345 + model * 56, 0x40, 0 );
+    if( fetch.effect != ULA_SNOW_REPLACE || fetch.column != 2 + model * 14 ||
         fetch.line != 0 ) error++;
   }
   context.line_length = 0;
@@ -199,7 +207,7 @@ ula_snow_unittest( void )
     if( model == LIBSPECTRUM_MACHINE_16 || model == LIBSPECTRUM_MACHINE_48 ||
         model == LIBSPECTRUM_MACHINE_128 || model == LIBSPECTRUM_MACHINE_PLUS2 ) continue;
     for( late = 0; late < 2; late++ ) {
-      context.screen_start = 14336 + late;
+      context.screen_start = 14335 + late;
       for( time = 0; time < context.frame_length; time++ ) {
         fetch = ula_snow_classify( &context, time, 0x40, 0x7f );
         if( fetch.effect ) { error++; break; }

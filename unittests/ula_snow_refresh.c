@@ -85,6 +85,7 @@ ula_snow_refresh_unittest( void )
   static const libspectrum_byte ld_r[] = { 0xed, 0x4f, 0x00 };
   static const libspectrum_byte ld_a_r[] = { 0xed, 0x5f };
   static const libspectrum_byte nop[] = { 0x00 };
+  static const libspectrum_byte out_c_zero[] = { 0xed, 0x71 };
   libspectrum_machine saved = machine_current->machine;
   int saved_late = settings_current.late_timings, error = 0, offset;
   int saved_offset = rzx_instructions_offset;
@@ -126,6 +127,10 @@ ula_snow_refresh_unittest( void )
     /* An opcode in fast RAM still refreshes the slow RAM selected by I. */
     prepare( 0x9000, nop, 1, origin );
     step();
+    CHECK( count == 1 && records[0].fetch.effect == ULA_SNOW_NONE );
+    CHECK( records[0].context.screen_start == origin );
+    prepare( 0x9000, nop, 1, origin - 1 );
+    step();
     CHECK( count == 1 && records[0].fetch.effect == ULA_SNOW_REPLACE );
     prepare( 0x9000, halt, 1, origin );
     step(); step();
@@ -153,7 +158,7 @@ ula_snow_refresh_unittest( void )
     CHECK( count == 2 && records[0].r == 0xff && records[1].r == 0x80 );
     CHECK( z80.af.b.h == 0x80 );
     /* ROM/non-system sources at I's address must not generate collisions. */
-    prepare( 0x9000, nop, 1, origin );
+    prepare( 0x9000, nop, 1, origin - 1 );
     mapping = memory_map_read[0x4000 >> MEMORY_PAGE_SIZE_LOGARITHM];
     memory_map_read[0x4000 >> MEMORY_PAGE_SIZE_LOGARITHM].source = memory_source_rom;
     step();
@@ -181,18 +186,32 @@ ula_snow_refresh_unittest( void )
     CHECK( !machine_select( LIBSPECTRUM_MACHINE_128 ) );
     for( bank = 0; bank < 8; bank++ ) {
       writeport_internal( 0x7ffd, bank | ( ( bank & 1 ) ? 8 : 0 ) );
-      prepare( 0x9000, nop, 1, 14361 + late );
+      prepare( 0x9000, nop, 1, 14360 + late );
       z80.i = 0xfe;
       step();
       CHECK( count == 1 && records[0].context.refresh_page == (int)bank );
       CHECK( records[0].fetch.effect == ( bank & 1 ? ULA_SNOW_REPLACE : ULA_SNOW_NONE ) );
     }
+    /* Original ULA128's active ED OUT train: the prefix T4 is four T
+       after the independently anchored first six-T slot. Its duplicate
+       must not disappear by mistaking the first displayed pixel for that
+       slot. Opcode times and N:1,C:3 I/O timing remain unchanged. */
+    writeport_internal( 0x7ffd, 0x17 );
+    prepare( 0x9000, out_c_zero, sizeof( out_c_zero ), 14362 + late );
+    z80.i = 0xfe; z80.bc.w = 0x02fe;
+    step();
+    CHECK( count == 2 && z80.r == 2 && tstates == 14378 + late );
+    CHECK( records[0].time == 14365 + late && records[1].time == 14369 + late );
+    CHECK( records[0].context.screen_start == 14361 + late );
+    CHECK( records[0].fetch.effect == ULA_SNOW_DUPLICATE );
+    CHECK( records[0].fetch.column == 1 && records[0].fetch.page == 5 );
+    CHECK( records[1].fetch.effect == ULA_SNOW_NONE );
     CHECK( !machine_select( LIBSPECTRUM_MACHINE_16 ) );
     prepare( 0x7000, nop, 1, 0 );
     step();
     CHECK( count == 1 && records[0].context.machine == LIBSPECTRUM_MACHINE_16 );
     CHECK( !machine_select( LIBSPECTRUM_MACHINE_PLUS2 ) );
-    prepare( 0x9000, nop, 1, 14361 + late );
+    prepare( 0x9000, nop, 1, 14360 + late );
     step();
     CHECK( count == 1 && records[0].fetch.effect == ULA_SNOW_REPLACE );
     CHECK( !machine_select( LIBSPECTRUM_MACHINE_PLUS3 ) );

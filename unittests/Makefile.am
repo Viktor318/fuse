@@ -22,7 +22,7 @@
 
 libfuse_la_SOURCES += unittests/helpers.c unittests/floatingbus.c \
   unittests/ula_snow.c unittests/ula_snow_refresh.c \
-  unittests/ula_snow_render.c unittests/z80_halt.c
+  unittests/ula_snow_render.c unittests/spec128_paging.c unittests/z80_halt.c
 noinst_HEADERS += unittests/helpers.h
 EXTRA_DIST += unittests/fixtures/floatingbus/README.md \
   unittests/fixtures/snow/README.md \

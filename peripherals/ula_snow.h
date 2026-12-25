@@ -17,10 +17,10 @@ typedef enum ula_snow_effect {
 
 typedef struct ula_snow_context {
   libspectrum_machine machine;
-  /* Use machine_current->line_times[DISPLAY_BORDER_HEIGHT] plus
-     4 * DISPLAY_BORDER_WIDTH_COLS, already adjusted for early/late timings.
-     This is the eight-T-state group origin, NOT the
-     contention origin (one T-state earlier). */
+  /* Eight-T-state fetch group origin: the nominal first six-T contention
+     slot, one T before the renderer's first pixel. Use line_times at the
+     first screen row plus 4 * DISPLAY_BORDER_WIDTH_COLS - 1; those line
+     times already include the early/late adjustment. No refresh wait is added. */
   libspectrum_dword screen_start;
   libspectrum_dword line_length, frame_length;
   /* Resolve the refresh address through the current CPU read mapping, not
@@ -40,8 +40,9 @@ typedef struct ula_snow_fetch {
    time is the START of M1 T4, after actual contention waits. If the core's
    M1 timestamp is the exclusive end, pass end - 1. r is the incremented
    refresh R value. Returns all-zero output for no collision.
-   DUPLICATE targets the odd column and identifies the preceding even fetch;
-   consumers must preserve the actual first fetch, not reread RAM later. */
+   DUPLICATE targets the odd column and retains the preceding even address,
+   with page set to the CURRENT video bank. Consumers re-read that address;
+   the first chunk's rendered/captured bytes are not the data source. */
 ula_snow_fetch ula_snow_classify( const ula_snow_context *context,
                                 libspectrum_dword time,
                                 libspectrum_byte i, libspectrum_byte r );
@@ -54,6 +55,8 @@ typedef enum ula_snow_cycle {
 
 typedef struct ula_snow_refresh {
   libspectrum_dword time;
+  /* M1/HALT: real fetch bus address (parked PC+1 during HALT).
+     IRQ/NMI: resumed/return PC. Architectural debugger PC may differ. */
   libspectrum_word pc;
   libspectrum_byte i, r;
   ula_snow_cycle cycle;

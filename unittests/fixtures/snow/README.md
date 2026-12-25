@@ -138,6 +138,39 @@ contributors before promoting uncertain captures to exact goldens.
 5. Keep disagreements visible: do not resolve them by replacing hardware
    observations with emulator-generated expected images.
 
+## Synthetic host regression in `make check`
+
+Two make targets run the snow model on the real core without TAPs or any
+private media:
+
+- `make check-snow-tools` runs the pure-Python verifier tests
+  (`test_host_check.py`, `test_qualify.py`, `test_forum_timing.py`,
+  `test_hardware_oracles.py`). They need only Python 3 with Pillow and are
+  skipped with a notice otherwise.
+- `make check-snow-host` (Lua-host builds) generates deterministic SZX
+  workloads with `unittests/snowsnapshot` — an out-of-tree-safe C tool
+  using libspectrum — drives them through `fuse-lua`, records the real
+  refresh observer trace and asserts per-model expectations: all four
+  supported models, the `+3` negative, eligible and ineligible `I`,
+  fast-fetch duplicates versus contended-fetch replaces, 128-family
+  screen-page switching and its pinned-page negative, both timing modes
+  (baked into the snapshot as the SZX alternate-timings flag), snapshot
+  save/reopen restoration and machine switching.
+
+Both targets are part of the normal `make check` pass. Evidence is
+written to `snow-host-output/summary.json` in the build directory (the
+working tree when configuring in-tree) and records per-case row counts,
+replace/duplicate totals, final registers and SHA-256 of each trace.
+Passing a second build with `--reference-executable` additionally
+requires byte-identical traces and registers for every case; without it
+the run is a self-consistent state/trace regression, not a parity check.
+A direct run for custom evidence looks like:
+
+```sh
+python3 unittests/fixtures/snow/host_check.py ./fuse-lua \
+  ./unittests/snowsnapshot roms --output /tmp/snow-host-evidence
+```
+
 ## Optional TAP baseline workflows
 
 Place originals under ignored `programs/` using the filenames in `programs.json`.

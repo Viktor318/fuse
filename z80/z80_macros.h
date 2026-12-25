@@ -114,11 +114,21 @@
 #include "peripherals/ula_snow.h"
 
 /* Observe the real refresh, never contend its address or change R. Most
-   software has I=$3f; reject it without a call or mapping lookup. */
+   software has I=$3f; reject it without a call or mapping lookup. Outside
+   the visible-display window a refresh cannot affect the screen, and the
+   unsigned subtraction wraps for times before the window, so the call is
+   skipped there too. Only fetch-group phases 2 (replace) and 4 (duplicate)
+   can collide, and the phase mask widens to all phases while tracing or
+   on timings not divisible by eight. */
 #define Z80_OBSERVE_REFRESH_ACTIVE(time,refresh_r,pc,kind) do { \
-  if( I & 0x40 ) \
-    ula_snow_observe( (time), I, \
-      ( (refresh_r) & 0x7f ) | ( R7 & 0x80 ), (pc), (kind) ); \
+  if( I & 0x40 ) { \
+    libspectrum_dword observe_time_ = (time); \
+    libspectrum_dword observe_off_ = observe_time_ - ula_snow_window_start; \
+    if( observe_off_ < ula_snow_window_span && \
+        ( ula_snow_phase_mask >> ( observe_off_ & 7 ) ) & 1 ) \
+      ula_snow_observe( observe_time_, I, \
+        ( (refresh_r) & 0x7f ) | ( R7 & 0x80 ), (pc), (kind) ); \
+  } \
 } while( 0 )
 #define Z80_OBSERVE_REFRESH(time,refresh_r,pc,kind) do { \
   if( ula_snow_active ) \

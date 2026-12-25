@@ -17,6 +17,41 @@ int ula_snow_active;
 static int render_active;
 static ula_snow_observer refresh_observer;
 static void *refresh_user;
+libspectrum_dword ula_snow_window_start, ula_snow_window_span;
+unsigned int ula_snow_phase_mask;
+/* Machine-constant part of the classifier context, rebuilt by
+   ula_snow_reset() once timings and mappings are settled. */
+static ula_snow_context base_context;
+
+void
+ula_snow_context_set_line_length( ula_snow_context *context,
+                                  libspectrum_dword line_length )
+{
+  context->line_length = line_length;
+  /* Granlund-McGuire style reciprocal: the error term stays below
+     line_length, so the quotient is exact for elapsed below 2^20 and no
+     supported frame reaches that. */
+  context->line_magic = line_length && line_length <= 0xfffff ?
+    (libspectrum_qword)( ( 0x10000000000ULL / line_length ) + 1 ) : 0;
+}
+
+static void
+update_window( void )
+{
+  if( !ula_snow_active ) {
+    ula_snow_window_start = ula_snow_window_span = 0;
+  } else if( refresh_observer ) {
+    /* Diagnostics record every refresh, including blanking rows. */
+    ula_snow_window_start = 0; ula_snow_window_span = 0xffffffffu;
+    ula_snow_phase_mask = 0xff;
+  } else {
+    ula_snow_window_start = base_context.screen_start;
+    ula_snow_window_span = 192 * base_context.line_length + 128;
+    /* REPLACE triggers on phase 2 and DUPLICATE on phase 4 of the eight-T
+       fetch group; nothing else can affect the display. */
+    ula_snow_phase_mask = base_context.line_length % 8 == 0 ? 0x14 : 0xff;
+  }
+}
 
 void
 ula_snow_set_observer( ula_snow_observer observer, void *user )
@@ -24,6 +59,7 @@ ula_snow_set_observer( ula_snow_observer observer, void *user )
   refresh_observer = observer;
   refresh_user = user;
   ula_snow_active = render_active || observer != NULL;
+  update_window();
 }
 
 void
@@ -38,6 +74,15 @@ ula_snow_reset( void )
   default: render_active = 0; break;
   }
   ula_snow_active = render_active || refresh_observer != NULL;
+
+  base_context.machine = machine_current->machine;
+  ula_snow_context_set_line_length( &base_context,
+                                    machine_current->timings.tstates_per_line );
+  base_context.frame_length = machine_current->timings.tstates_per_frame;
+  base_context.screen_start =
+    machine_current->line_times[DISPLAY_BORDER_HEIGHT] +
+    4 * DISPLAY_BORDER_WIDTH_COLS - 1;
+  update_window();
 }
 
 void
@@ -49,7 +94,7 @@ ula_snow_observe( libspectrum_dword time, libspectrum_byte i,
   libspectrum_byte data, attr;
 
   if( !render_active && !refresh_observer ) return;
-  switch( machine_current->machine ) {
+  switch( base_context.machine ) {
   case LIBSPECTRUM_MACHINE_16: case LIBSPECTRUM_MACHINE_48:
   case LIBSPECTRUM_MACHINE_128: case LIBSPECTRUM_MACHINE_PLUS2:
     break;
@@ -57,14 +102,9 @@ ula_snow_observe( libspectrum_dword time, libspectrum_byte i,
   }
   mapping = &memory_map_read[( (unsigned int)i << 8 ) >>
                              MEMORY_PAGE_SIZE_LOGARITHM];
+  refresh.context = base_context;
   refresh.time = time; refresh.pc = pc; refresh.i = i; refresh.r = r;
   refresh.cycle = cycle;
-  refresh.context.machine = machine_current->machine;
-  refresh.context.screen_start =
-    machine_current->line_times[DISPLAY_BORDER_HEIGHT] +
-    4 * DISPLAY_BORDER_WIDTH_COLS - 1;
-  refresh.context.line_length = machine_current->timings.tstates_per_line;
-  refresh.context.frame_length = machine_current->timings.tstates_per_frame;
   refresh.context.refresh_page = mapping->source == memory_source_ram ?
                                  mapping->page_num : -1;
   refresh.context.refresh_contended = mapping->contended;
@@ -117,8 +157,14 @@ ula_snow_classify( const ula_snow_context *context, libspectrum_dword time,
       time < context->screen_start ) return fetch;
 
   elapsed = time - context->screen_start;
-  line = elapsed / context->line_length;
-  phase = elapsed % context->line_length;
+  if( context->line_magic ) {
+    line = (libspectrum_dword)(
+      ( (libspectrum_qword)elapsed * context->line_magic ) >> 40 );
+    phase = elapsed - line * context->line_length;
+  } else {
+    line = elapsed / context->line_length;
+    phase = elapsed % context->line_length;
+  }
   if( line >= 192 || phase >= 128 ) return fetch;
 
   /* Third/fifth T-states of the ULA's eight-T-state group, numbered from

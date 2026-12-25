@@ -156,7 +156,8 @@ ula_snow_unittest( void )
       (libspectrum_dword)settings_current.late_timings ) return 1;
   for( model = 0; model < 4; model++ ) {
     context.machine = supported[model];
-    context.line_length = libspectrum_timings_tstates_per_line( context.machine );
+    ula_snow_context_set_line_length( &context,
+      libspectrum_timings_tstates_per_line( context.machine ) );
     context.frame_length = libspectrum_timings_tstates_per_frame( context.machine );
     context.refresh_contended = 1;
     banked = model >= 2;
@@ -170,7 +171,8 @@ ula_snow_unittest( void )
       error += check_profile( context, banked, late );
     }
   }
-  context.screen_start = 14336; context.line_length = 224;
+  context.screen_start = 14336;
+  ula_snow_context_set_line_length( &context, 224 );
   context.frame_length = 69888; context.refresh_page = 5;
   context.screen_page = 5;
   context.machine = LIBSPECTRUM_MACHINE_48;
@@ -188,10 +190,10 @@ ula_snow_unittest( void )
     if( fetch.effect != ULA_SNOW_REPLACE || fetch.column != 2 + model * 14 ||
         fetch.line != 0 ) error++;
   }
-  context.line_length = 0;
+  ula_snow_context_set_line_length( &context, 0 );
   fetch = ula_snow_classify( &context, 14338, 0x40, 0 );
   if( fetch.effect ) error++;
-  context.line_length = 224;
+  ula_snow_context_set_line_length( &context, 224 );
   context.screen_page = 6;
   fetch = ula_snow_classify( &context, 14338, 0x40, 0 );
   if( fetch.effect ) error++;

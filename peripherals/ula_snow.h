@@ -23,6 +23,12 @@ typedef struct ula_snow_context {
      times already include the early/late adjustment. No refresh wait is added. */
   libspectrum_dword screen_start;
   libspectrum_dword line_length, frame_length;
+  /* Precomputed reciprocal of line_length for the frame-position divide:
+     (2^40 / line_length) + 1, exact for every elapsed value below 2^20 as
+     long as line_length stays under 512, which covers all supported
+     timings. Zero selects the plain division. Use
+     ula_snow_context_set_line_length() rather than assigning by hand. */
+  libspectrum_qword line_magic;
   /* Resolve the refresh address through the current CPU read mapping, not
      the opcode PC. Use -1 unless its source is system RAM. Physical 16K page
      numbers, not CPU slots; screen_page is the displayed physical RAM page. */
@@ -47,6 +53,10 @@ ula_snow_fetch ula_snow_classify( const ula_snow_context *context,
                                 libspectrum_dword time,
                                 libspectrum_byte i, libspectrum_byte r );
 
+/* Sets line_length and its matching line_magic together. */
+void ula_snow_context_set_line_length( ula_snow_context *context,
+                                       libspectrum_dword line_length );
+
 /* Owner-thread diagnostic observer. The borrowed record is valid only during
    the callback; it must not execute/reset/page the emulator. NULL disables. */
 typedef enum ula_snow_cycle {
@@ -68,6 +78,17 @@ typedef void (*ula_snow_observer)( const ula_snow_refresh *refresh, void *user )
 /* Rendering or diagnostics need refreshes. Reset selects default-on rendering
    for supported machines; registering/stopping diagnostics cannot disable it. */
 extern int ula_snow_active;
+/* Half-open frame T-state window in which a refresh can affect the visible
+   display; the core skips ula_snow_observe() outside it. Zero span means
+   never, and the tracing observer widens the span to every T-state because
+   diagnostics record blanking refreshes too. Both are unsigned: a time
+   before the window wraps to a value beyond the span. */
+extern libspectrum_dword ula_snow_window_start, ula_snow_window_span;
+/* Bitmask over (time - window_start) & 7 of the fetch-group phases that can
+   produce a collision. Only exact when line_length divides by eight, which
+   every supported timing does; otherwise every phase stays enabled. The
+   tracing observer enables all phases because it records every refresh. */
+extern unsigned int ula_snow_phase_mask;
 void ula_snow_reset( void );
 void ula_snow_set_observer( ula_snow_observer observer, void *user );
 void ula_snow_observe( libspectrum_dword time, libspectrum_byte i,

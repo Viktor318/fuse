@@ -323,7 +323,26 @@ photographs under the either-variant rule. This is a best-supported,
 documented design choice, **not** a claim of physical calibration or exact
 RGB/byte equality.
 
-Initial process benchmarks measure a small overhead for ordinary I values,
-while continuously eligible contended I=$40 can be substantially more
-expensive; these shared-host measurements are observations, not a final
-budget. No floating-bus behaviour was changed.
+## Cost control
+
+The per-M1 observation is gated in `Z80_OBSERVE_REFRESH_ACTIVE` before any
+call: the time must fall inside the visible-display window (the unsigned
+subtraction against `ula_snow_window_start` wraps for times before it) and
+its fetch-group phase, `(time - window_start) & 7`, must hit a bit in
+`ula_snow_phase_mask`. Only phases 2 (replace) and 4 (duplicate) can affect
+the display, and the phase identity against `phase & 7` inside the
+classifier holds because every supported line length divides by eight;
+should a timing ever not divide by eight, or a trace observer be installed,
+the mask widens to all phases and the observer also sees every refresh,
+so diagnostics stay byte-identical. The classifier replaces the runtime
+`elapsed / line_length` division with a fixed-point reciprocal
+(`line_magic`, shift 40) established through
+`ula_snow_context_set_line_length`, and builds the machine-constant part of
+the fetch context once per reset.
+
+With those changes, paired 20000-frame medians on the synthetic snapshot
+workloads measure the worst-case overhead of continuously eligible
+contended I=$40 at roughly 1.4x-1.6x of a pre-snow build, down from about
+1.6x-2.0x before gating; ordinary I values remain within
+noise. The observer path (tracing) pays the ungated cost by design.
+No floating-bus behaviour was changed.

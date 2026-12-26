@@ -563,14 +563,29 @@ stay staged until the last reply, when Fuse restores the snapshot and performs
 companion POK lookup and display refresh. Automatic Kempston enablement is
 independent of the mapping choice.
 
-Host Open of an RZX also returns joystick questions for its initial snapshot.
+Embedded snapshot tapes are decoded and their block positions validated
+before the machine is restored. Empty or unmodified decks are replaced
+without a question. A modified or recording tape returns
+`FUSE_OPEN_REPLACE_SNAPSHOT_TAPE`, after any joystick questions. Reply with
+`fuse_host_answer_snapshot_tape()`: SAVE needs a destination path, DISCARD
+replaces without saving, KEEP retains the current tape and block position,
+and CANCEL abandons the snapshot load. A failed save also abandons the load
+without restoring the machine or replacing the tape. Proposed joystick
+mappings are not applied on cancellation. Consume each returned question
+using its matching answer function and fresh ID.
+
+Installed tapes are independent of the snapshot, initially unmodified and
+stopped; autoload is not triggered. A snapshot without embedded tape data
+leaves the mounted tape in place. The legacy UI offers keep/save/discard/cancel
+through its existing questions for modified tapes.
+
+Host Open of an RZX also returns snapshot questions for its initial snapshot.
 If the recording needs an external snapshot, Open returns
 `FUSE_OPEN_RZX_EXTERNAL_SNAPSHOT`; reply with a chosen filename or NULL to
 cancel via `fuse_host_answer_rzx_external_snapshot()`. The reply can return a
-joystick question for that snapshot. Replay starts only after the required
+snapshot question for that snapshot. Replay starts only after the required
 replies and restore. Later restores during playback retain existing behavior.
-Legacy snapshot and RZX dialogs are unchanged; other File Open branches can
-still call linked UI services.
+Other File Open branches can still call linked UI services.
 
 `fuse_host_play_rzx()` starts replay from a chosen RZX path and returns the
 same questions as Open, but refuses to replace an active replay or recording.

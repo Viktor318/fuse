@@ -54,7 +54,8 @@ typedef enum fuse_open_question {
   FUSE_OPEN_MERGE_FLOPPY,
   FUSE_OPEN_MAP_JOYSTICK,
   FUSE_OPEN_SAVE_MASS_STORAGE,
-  FUSE_OPEN_RZX_EXTERNAL_SNAPSHOT
+  FUSE_OPEN_RZX_EXTERNAL_SNAPSHOT,
+  FUSE_OPEN_REPLACE_SNAPSHOT_TAPE
 } fuse_open_question;
 
 /* Copied by value. Use the matching answer for the question. Tape Save needs
@@ -85,7 +86,14 @@ fuse_host_operation_result fuse_host_answer_snapshot_joystick(
   fuse_media_decision_id id, const fuse_host_joystick *slot,
   fuse_open_request *next );
 
-/* NULL cancels replay. A chosen snapshot can return a joystick question. */
+/* Dirty tape replacement: SAVE (with a path), DISCARD, KEEP, or CANCEL.
+   KEEP retains the current tape and position; CANCEL abandons the load.
+   A successful reply may return another snapshot question. */
+fuse_host_operation_result fuse_host_answer_snapshot_tape(
+  fuse_media_decision_id id, fuse_media_decision_choice choice,
+  const char *filename, fuse_open_request *next );
+
+/* NULL cancels replay. A chosen snapshot can return a snapshot question. */
 fuse_host_operation_result fuse_host_answer_rzx_external_snapshot(
   fuse_media_decision_id id, const char *filename, fuse_open_request *next );
 
@@ -100,7 +108,7 @@ fuse_host_operation_result fuse_host_record_movie_from_rzx(
   const char *filename, const char *movie_target, fuse_open_request *request );
 fuse_host_operation_result fuse_host_start_rzx_recording( const char *filename,
                                                           int embed_snapshot );
-/* Snapshot-based starts may return a joystick question. Recording begins
+/* Snapshot-based starts may return a snapshot question. Recording begins
    only after the snapshot is restored. Continue writes back to filename. */
 fuse_host_operation_result fuse_host_record_rzx_from_snapshot(
   const char *snapshot, const char *filename, int embed_snapshot,

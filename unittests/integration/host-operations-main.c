@@ -836,7 +836,10 @@ host_operations_test( int argc, char **argv )
     } else if( !strcmp( argv[1], "open-fallback" ) ) {
       assert( resets == 6 );
       check_machine( "48", LIBSPECTRUM_MACHINE_48, 50 );
-    } else if( !strcmp( argv[1], "open-snapshot" ) ) assert( resets == 2 );
+    } else if( !strcmp( argv[1], "open-snapshot" ) ) {
+      assert( resets == 2 );
+      check_snapshot_tape();
+    }
   } else if( !strcmp( argv[1], "tape-contract" ) ) {
     check_tape_workflow();
   } else if( !strcmp( argv[1], "autoload-success" ) ||

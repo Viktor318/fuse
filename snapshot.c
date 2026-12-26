@@ -40,6 +40,7 @@
 #include "settings.h"
 #include "snapshot.h"
 #include "sound.h"
+#include "tape.h"
 #include "ui/ui.h"
 #include "utils.h"
 
@@ -136,10 +137,54 @@ snapshot_restore( libspectrum_snap *snap, const joystick_type_t *outputs )
   return 0;
 }
 
+/* All questions and image validation precede this destructive restore. */
+static int
+snapshot_commit_restore( libspectrum_snap *snap, const joystick_type_t *outputs,
+                         libspectrum_tape **prepared )
+{
+  int error;
+
+  if( tape_recording ) {
+    error = tape_record_stop(); if( error ) return error;
+  }
+  error = snapshot_restore( snap, outputs );
+  if( !error && *prepared ) {
+    error = tape_snapshot_install( *prepared );
+    if( !error ) *prepared = NULL;
+  }
+  return error;
+}
+
 int
 snapshot_copy_from( libspectrum_snap *snap )
 {
-  return snapshot_restore( snap, NULL );
+  libspectrum_tape *prepared = NULL;
+  char *filename;
+  int error = tape_snapshot_prepare( snap, &prepared );
+
+  if( error ) return error;
+  if( prepared && ( tape_modified || tape_recording ) ) {
+    if( ui_query( "The snapshot contains a tape.\nKeep the current modified tape?" ) ) {
+      libspectrum_tape_free( prepared );
+      prepared = NULL;
+    } else {
+      switch( ui_confirm_save( "Tape has been modified.\nDo you want to save it?" ) ) {
+      case UI_CONFIRM_SAVE_SAVE:
+        filename = ui_get_save_filename( "Fuse - Write Tape" );
+        error = filename ? tape_write( filename ) : 1;
+        libspectrum_free( filename );
+        break;
+      case UI_CONFIRM_SAVE_DONTSAVE:
+        break;
+      default:
+        error = 1;
+        break;
+      }
+    }
+  }
+  if( !error ) error = snapshot_commit_restore( snap, NULL, &prepared );
+  if( prepared ) libspectrum_tape_free( prepared );
+  return error;
 }
 
 /* Keep decisions outside the restore pass: no machine or input state is
@@ -147,6 +192,9 @@ snapshot_copy_from( libspectrum_snap *snap )
    proposed outputs to decide which subsequent questions are still needed. */
 static struct {
   libspectrum_snap *snap;
+  libspectrum_tape *tape;
+  int tape_decided;
+  fuse_open_question question;
   char *filename;
   size_t index;
   enum { SNAPSHOT_FILE, SNAPSHOT_RZX_EMBEDDED, SNAPSHOT_RZX_EXTERNAL,
@@ -162,6 +210,10 @@ snapshot_cancel_pending( void )
   if( pending_snapshot.snap && !pending_snapshot.borrowed )
     libspectrum_snap_free( pending_snapshot.snap );
   libspectrum_free( pending_snapshot.filename );
+  if( pending_snapshot.tape ) libspectrum_tape_free( pending_snapshot.tape );
+  pending_snapshot.tape = NULL;
+  pending_snapshot.tape_decided = 0;
+  pending_snapshot.question = FUSE_OPEN_NO_QUESTION;
   pending_snapshot.snap = NULL;
   pending_snapshot.filename = NULL;
   pending_snapshot.id = 0;
@@ -182,7 +234,7 @@ snapshot_next_joystick( fuse_open_request *request )
         type != pending_snapshot.outputs[2] ) {
       request->id = pending_snapshot.id =
         fuse_engine_request_decision( FUSE_DECISION_SNAPSHOT );
-      request->question = FUSE_OPEN_MAP_JOYSTICK;
+      request->question = pending_snapshot.question = FUSE_OPEN_MAP_JOYSTICK;
       request->detail.joystick.type = libspectrum_snap_joystick_list(
         pending_snapshot.snap, pending_snapshot.index );
       request->detail.joystick.inputs = libspectrum_snap_joystick_inputs(
@@ -194,15 +246,34 @@ snapshot_next_joystick( fuse_open_request *request )
 }
 
 static int
+snapshot_continue_restore( fuse_open_request *request )
+{
+  snapshot_next_joystick( request );
+  if( request->id ) return 0;
+  if( pending_snapshot.tape && !pending_snapshot.tape_decided &&
+      ( tape_modified || tape_recording ) ) {
+    request->id = pending_snapshot.id =
+      fuse_engine_request_decision( FUSE_DECISION_SNAPSHOT );
+    if( !request->id ) return 1;
+    request->question = pending_snapshot.question = FUSE_OPEN_REPLACE_SNAPSHOT_TAPE;
+    return 0;
+  }
+  return snapshot_commit_restore( pending_snapshot.snap,
+                                   pending_snapshot.outputs,
+                                   &pending_snapshot.tape );
+}
+
+static int
 snapshot_stage_restore( fuse_open_request *request )
 {
+  int error = tape_snapshot_prepare( pending_snapshot.snap,
+                                      &pending_snapshot.tape );
+  if( error ) return error;
   pending_snapshot.index = 0;
   pending_snapshot.outputs[0] = settings_current.joystick_1_output;
   pending_snapshot.outputs[1] = settings_current.joystick_2_output;
   pending_snapshot.outputs[2] = settings_current.joystick_keyboard_output;
-  snapshot_next_joystick( request );
-  return request->id ? 0 :
-         snapshot_restore( pending_snapshot.snap, pending_snapshot.outputs );
+  return snapshot_continue_restore( request );
 }
 
 int
@@ -313,6 +384,29 @@ snapshot_decision_matches( fuse_media_decision_id id )
          fuse_engine_pending_decision() == FUSE_DECISION_SNAPSHOT;
 }
 
+static fuse_host_operation_result
+snapshot_finish_answer( fuse_open_request *next, int error )
+{
+  if( next->id ) return FUSE_HOST_OPERATION_NEEDS_DECISION;
+  if( pending_snapshot.source == SNAPSHOT_RZX_EXTERNAL ) {
+    snapshot_cancel_pending();
+    error = rzx_continue_requested_playback( next, error );
+  } else {
+    if( pending_snapshot.source == SNAPSHOT_RZX_EMBEDDED )
+      error = rzx_finish_requested_playback( pending_snapshot.snap, error );
+    else if( pending_snapshot.source == SNAPSHOT_RZX_RECORDING )
+      error = rzx_finish_requested_recording( error );
+    else if( pending_snapshot.source == SNAPSHOT_RZX_ROLLBACK )
+      error = rzx_finish_rollback( error );
+    else if( !error )
+      pokemem_find_pokfile( pending_snapshot.filename );
+    snapshot_cancel_pending();
+  }
+  if( !next->id ) display_refresh_all();
+  if( error ) return FUSE_HOST_OPERATION_MEDIA_ERROR;
+  return next->id ? FUSE_HOST_OPERATION_NEEDS_DECISION : FUSE_HOST_OPERATION_OK;
+}
+
 fuse_host_operation_result
 fuse_host_answer_snapshot_joystick( fuse_media_decision_id id,
                                    const fuse_host_joystick *slot,
@@ -325,7 +419,9 @@ fuse_host_answer_snapshot_joystick( fuse_media_decision_id id,
   *next = (fuse_open_request){ 0 };
   result = fuse_engine_check_operation();
   if( result != FUSE_HOST_OPERATION_OK ) return result;
-  if( !snapshot_decision_matches( id ) ) return FUSE_HOST_OPERATION_STALE;
+  if( !snapshot_decision_matches( id ) ||
+      pending_snapshot.question != FUSE_OPEN_MAP_JOYSTICK )
+    return FUSE_HOST_OPERATION_STALE;
   if( slot && ( *slot < FUSE_HOST_JOYSTICK_1 || *slot > FUSE_HOST_JOYSTICK_KEYBOARD ) )
     return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
 
@@ -334,29 +430,48 @@ fuse_host_answer_snapshot_joystick( fuse_media_decision_id id,
     libspectrum_snap_joystick_list( pending_snapshot.snap, pending_snapshot.index ) );
   pending_snapshot.index++;
   fuse_engine_retire_decision( FUSE_DECISION_SNAPSHOT );
-  snapshot_next_joystick( next );
-  if( !next->id ) {
-    error = snapshot_restore( pending_snapshot.snap, pending_snapshot.outputs );
-    if( pending_snapshot.source == SNAPSHOT_RZX_EXTERNAL ) {
-      snapshot_cancel_pending();
-      error = rzx_continue_requested_playback( next, error );
-    } else {
-      if( pending_snapshot.source == SNAPSHOT_RZX_EMBEDDED )
-        error = rzx_finish_requested_playback( pending_snapshot.snap, error );
-      else if( pending_snapshot.source == SNAPSHOT_RZX_RECORDING )
-        error = rzx_finish_requested_recording( error );
-      else if( pending_snapshot.source == SNAPSHOT_RZX_ROLLBACK )
-        error = rzx_finish_rollback( error );
-      else
-        pokemem_find_pokfile( pending_snapshot.filename );
-      snapshot_cancel_pending();
-    }
-    if( !next->id ) display_refresh_all();
-    if( error ) result = FUSE_HOST_OPERATION_MEDIA_ERROR;
-    else if( next->id ) result = FUSE_HOST_OPERATION_NEEDS_DECISION;
+  error = snapshot_continue_restore( next );
+  result = snapshot_finish_answer( next, error );
+  fuse_engine_end_operation();
+  return result;
+}
+
+fuse_host_operation_result
+fuse_host_answer_snapshot_tape( fuse_media_decision_id id,
+                                fuse_media_decision_choice choice,
+                                const char *filename, fuse_open_request *next )
+{
+  fuse_host_operation_result result;
+  int error = 0;
+
+  if( !next ) return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
+  *next = (fuse_open_request){ 0 };
+  result = fuse_engine_check_operation();
+  if( result != FUSE_HOST_OPERATION_OK ) return result;
+  if( !snapshot_decision_matches( id ) ||
+      pending_snapshot.question != FUSE_OPEN_REPLACE_SNAPSHOT_TAPE )
+    return FUSE_HOST_OPERATION_STALE;
+  if( choice == FUSE_MEDIA_DECISION_KEEP ) {
+    if( filename ) return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
   } else {
-    result = FUSE_HOST_OPERATION_NEEDS_DECISION;
+    result = fuse_engine_validate_decision( FUSE_DECISION_SNAPSHOT, id, choice,
+                                            filename, 1 );
+    if( result != FUSE_HOST_OPERATION_OK ) return result;
   }
+
+  fuse_engine_begin_operation();
+  fuse_engine_retire_decision( FUSE_DECISION_SNAPSHOT );
+  pending_snapshot.tape_decided = 1;
+  if( choice == FUSE_MEDIA_DECISION_CANCEL ) error = 1;
+  else if( choice == FUSE_MEDIA_DECISION_SAVE ) error = tape_write( filename );
+  else if( choice == FUSE_MEDIA_DECISION_KEEP ) {
+    libspectrum_tape_free( pending_snapshot.tape );
+    pending_snapshot.tape = NULL;
+  }
+  if( !error ) error = snapshot_continue_restore( next );
+  result = snapshot_finish_answer( next, error );
+  if( choice == FUSE_MEDIA_DECISION_CANCEL )
+    result = FUSE_HOST_OPERATION_CANCELLED;
   fuse_engine_end_operation();
   return result;
 }

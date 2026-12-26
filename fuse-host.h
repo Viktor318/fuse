@@ -173,7 +173,8 @@ typedef uint64_t fuse_media_decision_id;
 typedef enum fuse_media_decision_choice {
   FUSE_MEDIA_DECISION_CANCEL,
   FUSE_MEDIA_DECISION_DISCARD,
-  FUSE_MEDIA_DECISION_SAVE
+  FUSE_MEDIA_DECISION_SAVE,
+  FUSE_MEDIA_DECISION_KEEP /* Snapshot media replacement only. */
 } fuse_media_decision_choice;
 
 typedef enum fuse_quit_media {

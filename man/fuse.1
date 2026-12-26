@@ -1590,6 +1590,18 @@ format supported by
 .IR libspectrum "(3)."
 .RE
 .PP
+.B \-\-snapshot\-include\-tape
+.RS
+Include the mounted tape in saved snapshots when the format supports it.
+Disabled by default; use
+.RB ` \-\-no\-snapshot\-include\-tape '
+to disable. Same as the Media Options dialog's
+.I "Include tape in snapshots"
+option. Tape contents include unsaved changes, but saving a snapshot does
+not mark the tape as saved separately. This option does not affect RZX
+checkpoints.
+.RE
+.PP
 .B \-\-sound
 .RS
 Specify whether Fuse should produce sound. (Enabled by default, but
@@ -2334,6 +2346,17 @@ files are not required to restore embedded ROMs. Z80 and SNA snapshots
 cannot preserve machine ROM images. Z80 snapshots can preserve Interface 1
 and +D ROMs, but support for other peripheral and cartridge ROMs depends
 on the snapshot format.
+.PP
+Enable
+.I "Include tape in snapshots"
+in Media Options to embed the current tape in an SZX file. This is disabled
+by default. The tape's current contents and block position are included,
+without stopping playback or recording or clearing unsaved changes.
+Progress within a block and pending recorded pulses cannot be preserved;
+saving with such activity reports major information loss. Z80 and SNA
+cannot include tape images and report minor information loss when inclusion
+was requested. If the tape cannot be exported, Fuse offers to save without
+it or cancel. A tape export error does not silently omit the tape.
 .RE
 .PP
 .I "File, Recording, Record..."

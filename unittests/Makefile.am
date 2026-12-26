@@ -331,6 +331,7 @@ host_operation_test_files = \
   unittests/integration/host-operations-replay.c \
   unittests/integration/host-operations-memory.c \
   unittests/integration/host-operations-open.c \
+  unittests/integration/host-operations-snapshot.c \
   unittests/integration/host-operations-disk.c \
   unittests/integration/host-operations-peripherals.c \
   unittests/integration/host-operations-capture.c

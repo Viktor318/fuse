@@ -710,7 +710,8 @@ host_operations_test( int argc, char **argv )
   fuse_host_machine_info *initial = NULL;
   fuse_host_machine_list *models = NULL;
   fuse_host_callbacks callbacks = {
-    .machine_reset = check_reset, .machine_reset_context = &resets
+    .machine_reset = check_reset, .machine_reset_context = &resets,
+    .diagnostic = check_snapshot_diagnostic
   };
   assert( fuse_host_copy_machine_info( &initial ) == FUSE_HOST_OPERATION_NOT_READY );
   assert( fuse_host_prepare( config, &resources, &callbacks ) == FUSE_INIT_READY );
@@ -839,6 +840,7 @@ host_operations_test( int argc, char **argv )
     } else if( !strcmp( argv[1], "open-snapshot" ) ) {
       assert( resets == 2 );
       check_snapshot_tape();
+      check_snapshot_capture();
     }
   } else if( !strcmp( argv[1], "tape-contract" ) ) {
     check_tape_workflow();

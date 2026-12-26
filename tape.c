@@ -251,6 +251,32 @@ tape_read_buffer( unsigned char *buffer, size_t length, libspectrum_id_t type,
 }
 
 int
+tape_snapshot_capture( libspectrum_snap *snap, int *flags )
+{
+  libspectrum_byte *data = NULL;
+  size_t length;
+  libspectrum_id_t format;
+  libspectrum_word block;
+  int export_flags, error;
+
+  if( libspectrum_snap_tape_data( snap ) ) return LIBSPECTRUM_ERROR_INVALID;
+  /* Only contents and block position are representable. Pending recording
+     intervals and a partially consumed playback interval are not captured. */
+  if( tape_playing || tape_recording || next_tape_edge_tstates ||
+      trap_resume_pending )
+    *flags |= LIBSPECTRUM_FLAG_SNAPSHOT_MAJOR_INFO_LOSS;
+  error = libspectrum_tape_export_snapshot( tape, &data, &length, &format,
+                                            &block, &export_flags );
+  if( error ) return error;
+  libspectrum_snap_set_tape_data( snap, data );
+  libspectrum_snap_set_tape_length( snap, length );
+  libspectrum_snap_set_tape_format( snap, format );
+  libspectrum_snap_set_tape_block( snap, block );
+  *flags |= export_flags;
+  return 0;
+}
+
+int
 tape_snapshot_prepare( libspectrum_snap *snap, libspectrum_tape **prepared )
 {
   libspectrum_tape *candidate;

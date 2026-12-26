@@ -658,7 +658,7 @@ shuts down on failure; this is not a universal error-safe loading API.
 
 `fuse_host_save_snapshot_file(path)` is chosen-target Save Snapshot, separate from
 File Open and not a checkpoint/buffer interface. The borrowed path must be
-nonempty. `snapshot_write` owns filename format inference, fallback to SZX for
+nonempty. The common writer owns filename format inference, fallback to SZX for
 unknown/non-snapshot names, conversion-loss warnings, export and encoding.
 Warnings do not turn a successful legacy save into an error.
 
@@ -666,7 +666,8 @@ The engine entry uses the menu's nested pause/write/unpause sequence. First paus
 can finalize competition-mode RZX recording even if the snapshot write fails;
 non-competition RZX recording remains active. Existing pause/unpause return
 conventions are retained, and the operation maps the writer's nonzero result to
-MEDIA_ERROR, not machine FAILED. Reentrant caller operations remain BUSY.
+MEDIA_ERROR, not machine FAILED. Reentrant caller operations and saves attempted
+while another media decision is pending return BUSY.
 
 No chooser or extra overwrite confirmation is added: target approval belongs to
 the selected UI/host before this chosen-target call, and existing files can be
@@ -674,6 +675,24 @@ truncated/replaced. A codec failure before output may leave a target untouched;
 a write/close failure may leave partial or even complete bytes. No cleanup retry,
 output rollback, durability or full deterministic-state guarantee is imposed.
 Actual snapshot restore still uses existing File Open semantics and limitations.
+
+The runtime setting `snapshot_include_tape` defaults to zero. When enabled,
+ordinary saves export current tape contents and block position using libspectrum's
+format selection, independently of the chosen snapshot format. Inclusion does
+not clear the tape's modified status or stop playback/recording. Capture and
+format information-loss flags are combined; in-progress tape operations report
+major loss. RZX and internal checkpoint captures do not use this preference.
+
+The original `fuse_host_save_snapshot_file()` returns MEDIA_ERROR if the requested
+tape cannot be represented, without asking a linked UI or saving an incomplete
+snapshot. Hosts that want an omission decision can instead call
+`fuse_host_request_snapshot_save(path, &request)`. Unsupported tape export returns
+NEEDS_DECISION with `FUSE_OPEN_SAVE_SNAPSHOT_WITHOUT_TAPE`. Execution is parked
+and the captured machine state and chosen path are retained. Reply through
+`fuse_host_answer_snapshot_save(id, 1)` to save without tape, or pass zero to
+cancel. A valid reply consumes the ID, including on write failure. Cancellation
+does not touch the target file. Corrupt data and other codec errors fail directly,
+without an omission question. The legacy UI offers the same omit/cancel choice.
 
 ## Tape operations
 

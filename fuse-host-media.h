@@ -55,7 +55,8 @@ typedef enum fuse_open_question {
   FUSE_OPEN_MAP_JOYSTICK,
   FUSE_OPEN_SAVE_MASS_STORAGE,
   FUSE_OPEN_RZX_EXTERNAL_SNAPSHOT,
-  FUSE_OPEN_REPLACE_SNAPSHOT_TAPE
+  FUSE_OPEN_REPLACE_SNAPSHOT_TAPE,
+  FUSE_OPEN_SAVE_SNAPSHOT_WITHOUT_TAPE
 } fuse_open_question;
 
 /* Copied by value. Use the matching answer for the question. Tape Save needs
@@ -195,8 +196,17 @@ fuse_host_operation_result fuse_host_answer_mass_storage_eject(
    or new overwrite confirmation: an existing target can be truncated/replaced.
    Uses the menu's nested pause/write/unpause sequence (including competition
    RZX finalization on first pause). Nonzero writer result maps MEDIA_ERROR;
-   no rollback, durability or complete-state preservation guarantee. */
+   BUSY while another media decision is pending. No rollback, durability or
+   complete-state preservation guarantee. */
 fuse_host_operation_result fuse_host_save_snapshot_file( const char *filename );
+/* Like save_snapshot_file, but unsupported requested tape inclusion returns
+   NEEDS_DECISION with FUSE_OPEN_SAVE_SNAPSHOT_WITHOUT_TAPE. The captured state
+   and chosen filename are retained. Reply 1 to save without tape, 0 to cancel.
+   The original save_snapshot_file fails instead, without invoking UI. */
+fuse_host_operation_result fuse_host_request_snapshot_save(
+  const char *filename, fuse_open_request *request );
+fuse_host_operation_result fuse_host_answer_snapshot_save(
+  fuse_media_decision_id id, int save_without_tape );
 
 /* Explicit deck controls: toggle is the existing manual Play/Stop intent, not
    File Open/autoload. Stop affects playback, not recording. Rewind succeeds on

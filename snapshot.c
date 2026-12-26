@@ -44,6 +44,24 @@
 #include "ui/ui.h"
 #include "utils.h"
 
+static struct snapshot_save {
+  libspectrum_snap *snap;
+  char *filename;
+  libspectrum_id_t format;
+  int flags;
+  fuse_media_decision_id id;
+} pending_snapshot_save;
+
+static void
+snapshot_cancel_save( void )
+{
+  if( pending_snapshot_save.snap )
+    libspectrum_snap_free( pending_snapshot_save.snap );
+  libspectrum_free( pending_snapshot_save.filename );
+  pending_snapshot_save = (struct snapshot_save){ 0 };
+  fuse_engine_retire_decision( FUSE_DECISION_SNAPSHOT_SAVE );
+}
+
 int snapshot_read( const char *filename )
 {
   utils_file file;
@@ -207,6 +225,7 @@ static struct {
 void
 snapshot_cancel_pending( void )
 {
+  snapshot_cancel_save();
   if( pending_snapshot.snap && !pending_snapshot.borrowed )
     libspectrum_snap_free( pending_snapshot.snap );
   libspectrum_free( pending_snapshot.filename );
@@ -476,40 +495,17 @@ fuse_host_answer_snapshot_tape( fuse_media_decision_id id,
   return result;
 }
 
-int snapshot_write( const char *filename )
+static int
+snapshot_write_captured( const char *filename, libspectrum_snap *snap,
+                         libspectrum_id_t format, int capture_flags )
 {
-  libspectrum_id_t type;
-  libspectrum_class_t class;
-  libspectrum_snap *snap;
-  unsigned char *buffer; size_t length;
-  int flags;
-
-  int error;
-
-  /* Work out what sort of file we want from the filename; default to
-     .szx if we couldn't guess */
-  error = libspectrum_identify_file_with_class( &type, &class, filename, NULL,
-						0 );
-  if( error ) return error;
-
-  if( class != LIBSPECTRUM_CLASS_SNAPSHOT || type == LIBSPECTRUM_ID_UNKNOWN )
-    type = LIBSPECTRUM_ID_SNAPSHOT_SZX;
-
-  snap = libspectrum_snap_alloc();
-
-  error = snapshot_copy_to( snap );
-  if( error ) { libspectrum_snap_free( snap ); return error; }
-
-  flags = 0;
-  length = 0;
-  buffer = NULL;
-  error = libspectrum_snap_write( &buffer, &length, &flags, snap, type,
-				  fuse_creator, 0 );
-  if( error ) {
-    libspectrum_free( buffer );
-    libspectrum_snap_free( snap );
-    return error;
-  }
+  libspectrum_byte *buffer = NULL;
+  size_t length = 0;
+  int flags = 0;
+  int error = libspectrum_snap_write( &buffer, &length, &flags, snap, format,
+                                      fuse_creator, 0 );
+  if( error ) { libspectrum_free( buffer ); return error; }
+  flags |= capture_flags;
 
   if( flags & LIBSPECTRUM_FLAG_SNAPSHOT_MAJOR_INFO_LOSS ) {
     ui_error(
@@ -523,16 +519,102 @@ int snapshot_write( const char *filename )
     );
   }
 
-  error = libspectrum_snap_free( snap );
-  if( error ) { libspectrum_free( buffer ); return 1; }
-
   error = utils_write_file( filename, buffer, length );
-  if( error ) { libspectrum_free( buffer ); return error; }
-
   libspectrum_free( buffer );
+  return error;
+}
 
-  return 0;
+static int
+snapshot_finish_save( void )
+{
+  int error = snapshot_write_captured( pending_snapshot_save.filename,
+    pending_snapshot_save.snap, pending_snapshot_save.format,
+    pending_snapshot_save.flags );
+  snapshot_cancel_save();
+  return error;
+}
 
+int
+snapshot_request_save( const char *filename, fuse_open_request *request )
+{
+  libspectrum_id_t format;
+  libspectrum_class_t class;
+  libspectrum_snap *snap;
+  int error, flags = 0;
+
+  *request = (fuse_open_request){ 0 };
+  if( fuse_engine_pending_decision() != FUSE_DECISION_NONE ) return 1;
+  error = libspectrum_identify_file_with_class( &format, &class, filename,
+                                                NULL, 0 );
+  if( error ) return error;
+  if( class != LIBSPECTRUM_CLASS_SNAPSHOT || format == LIBSPECTRUM_ID_UNKNOWN )
+    format = LIBSPECTRUM_ID_SNAPSHOT_SZX;
+  snap = libspectrum_snap_alloc();
+  error = snapshot_copy_to( snap );
+  if( error ) { libspectrum_snap_free( snap ); return error; }
+  if( settings_current.snapshot_include_tape )
+    error = tape_snapshot_capture( snap, &flags );
+  if( error == LIBSPECTRUM_ERROR_INVALID || error == LIBSPECTRUM_ERROR_LIMIT ) {
+    pending_snapshot_save.snap = snap;
+    pending_snapshot_save.filename = utils_safe_strdup( filename );
+    pending_snapshot_save.format = format;
+    pending_snapshot_save.flags = flags;
+    request->id = pending_snapshot_save.id =
+      fuse_engine_request_decision( FUSE_DECISION_SNAPSHOT_SAVE );
+    if( !request->id ) { snapshot_cancel_save(); return 1; }
+    request->question = FUSE_OPEN_SAVE_SNAPSHOT_WITHOUT_TAPE;
+    return 0;
+  }
+  if( !error ) error = snapshot_write_captured( filename, snap, format, flags );
+  libspectrum_snap_free( snap );
+  return error;
+}
+
+int
+snapshot_write_no_prompt( const char *filename )
+{
+  fuse_open_request request;
+  int error = snapshot_request_save( filename, &request );
+  if( request.id ) { snapshot_cancel_save(); return 1; }
+  return error;
+}
+
+int
+snapshot_write( const char *filename )
+{
+  fuse_open_request request;
+  int error = snapshot_request_save( filename, &request );
+  if( !request.id ) return error;
+  if( ui_query( "The tape cannot be included in this snapshot.\nSave without the tape?" ) )
+    return snapshot_finish_save();
+  snapshot_cancel_save();
+  return 1;
+}
+
+fuse_host_operation_result
+fuse_host_answer_snapshot_save( fuse_media_decision_id id, int save_without_tape )
+{
+  fuse_host_operation_result result = fuse_engine_check_operation();
+  int error;
+
+  if( result != FUSE_HOST_OPERATION_OK ) return result;
+  if( !id || id != pending_snapshot_save.id ||
+      fuse_engine_pending_decision() != FUSE_DECISION_SNAPSHOT_SAVE )
+    return FUSE_HOST_OPERATION_STALE;
+  if( save_without_tape != 0 && save_without_tape != 1 )
+    return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
+  fuse_engine_begin_operation();
+  if( save_without_tape ) {
+    fuse_emulation_pause();
+    error = snapshot_finish_save();
+    fuse_emulation_unpause();
+    result = error ? FUSE_HOST_OPERATION_MEDIA_ERROR : FUSE_HOST_OPERATION_OK;
+  } else {
+    snapshot_cancel_save();
+    result = FUSE_HOST_OPERATION_CANCELLED;
+  }
+  fuse_engine_end_operation();
+  return result;
 }
 
 int

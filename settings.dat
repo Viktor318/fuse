@@ -40,6 +40,7 @@ joy_kempston, boolean, 0,, kempston
 kempston_mouse, boolean, 0
 mouse_swap_buttons, boolean, 0
 tape_traps, boolean, 1,, traps, tapetraps
+snapshot_include_tape, boolean, 0
 fastload, boolean, 1
 auto_load, boolean, 1
 detect_loader, boolean, 1

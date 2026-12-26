@@ -135,9 +135,8 @@ pentagon_reset( int hard_reset, libspectrum_snap *snap )
   error = machine_load_rom( 1, settings_current.rom_pentagon_1,
                             settings_default.rom_pentagon_1, 0x4000, snap );
   if( error ) return error;
-  error = machine_load_rom_bank( beta_memory_map_romcs, 0,
-                                 settings_current.rom_pentagon_2,
-                                 settings_default.rom_pentagon_2, 0x4000 );
+  error = beta_load_builtin_rom( settings_current.rom_pentagon_2,
+                                 settings_default.rom_pentagon_2, snap );
   if( error ) return error;
 
   error = spec128_common_reset( 0 );

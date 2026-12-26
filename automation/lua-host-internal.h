@@ -68,6 +68,9 @@ typedef struct lua_host {
   uint64_t instructions;
   int hook_interval;
   size_t lua_bytes;
+  FILE *snow_trace;
+  unsigned long snow_trace_count, snow_trace_limit, snow_trace_dropped;
+  int snow_trace_error;
 } lua_host;
 
 lua_host *lua_host_context( lua_State *L );
@@ -91,6 +94,7 @@ int lua_host_start( lua_State *L );
 int lua_host_run( lua_State *L );
 void lua_host_libraries( lua_State *L, lua_host *h, int argc, char **argv );
 int lua_host_write_result( lua_host *h, const char *message );
+int lua_host_stop_snow_trace( lua_host *h );
 int lua_host_parse_options( lua_host *h, int argc, char **argv );
 int lua_host_script_mode( int argc, char **argv );
 void lua_host_usage( void );

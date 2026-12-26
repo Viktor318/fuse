@@ -18,11 +18,69 @@
 
 #include "host-operations.h"
 
+static void
+check_microdrive_saves( void )
+{
+  fuse_media_decision_id id;
+  fuse_microdrive_info *info;
+  char first[] = "first.mdr";
+
+  assert( fuse_host_new_microdrive( 0, &id ) == OK && !id );
+  assert( fuse_host_save_microdrive( 0, "missing-directory/first.mdr" ) ==
+          FUSE_HOST_OPERATION_MEDIA_ERROR );
+  assert( fuse_host_copy_microdrive_info( 0, &info ) == OK );
+  assert( info->modified && !info->filename );
+  fuse_microdrive_info_free( info );
+
+  assert( fuse_host_save_microdrive( 0, first ) == OK );
+  first[0] = 'X'; /* The cartridge must own its copy. */
+  assert( fuse_host_copy_microdrive_info( 0, &info ) == OK );
+  assert( !info->modified && !info->write_protected && info->filename &&
+          !strcmp( info->filename, "first.mdr" ) );
+  fuse_microdrive_info_free( info );
+  assert( fuse_host_set_microdrive_write_protected( 0, 1 ) == OK );
+  assert( fuse_host_save_microdrive( 0, NULL ) == OK );
+
+  /* Read the updated cartridge from disk into another drive. */
+  assert( fuse_host_insert_microdrive( 1, "first.mdr", &id ) == OK && !id );
+  assert( fuse_host_save_microdrive( 0, "second.mdr" ) == OK );
+  assert( fuse_host_copy_microdrive_info( 1, &info ) == OK );
+  assert( info->write_protected && info->filename &&
+          !strcmp( info->filename, "first.mdr" ) );
+  fuse_microdrive_info_free( info );
+  assert( fuse_host_eject_microdrive( 1, &id ) == OK && !id );
+  assert( !remove( "first.mdr" ) );
+
+  assert( fuse_host_set_microdrive_write_protected( 0, 0 ) == OK );
+  assert( fuse_host_save_microdrive( 0, "missing-directory/second.mdr" ) ==
+          FUSE_HOST_OPERATION_MEDIA_ERROR );
+  assert( fuse_host_eject_microdrive( 0, &id ) ==
+          FUSE_HOST_OPERATION_NEEDS_DECISION );
+  assert( fuse_host_answer_microdrive_eject( id, FUSE_MEDIA_DECISION_CANCEL,
+                                             NULL ) ==
+          FUSE_HOST_OPERATION_CANCELLED );
+  assert( fuse_host_copy_microdrive_info( 0, &info ) == OK );
+  assert( info->modified && info->filename &&
+          !strcmp( info->filename, "second.mdr" ) );
+  fuse_microdrive_info_free( info );
+  assert( fuse_host_eject_microdrive( 0, &id ) ==
+          FUSE_HOST_OPERATION_NEEDS_DECISION );
+  assert( fuse_host_answer_microdrive_eject( id, FUSE_MEDIA_DECISION_SAVE,
+                                             NULL ) == OK );
+  assert( fuse_host_insert_microdrive( 0, "second.mdr", &id ) == OK && !id );
+  assert( fuse_host_copy_microdrive_info( 0, &info ) == OK );
+  assert( !info->write_protected );
+  fuse_microdrive_info_free( info );
+  assert( fuse_host_eject_microdrive( 0, &id ) == OK && !id );
+  assert( !remove( "second.mdr" ) );
+}
+
 void
 check_microdrive( void )
 {
   fuse_media_decision_id id, old;
   fuse_microdrive_info *info, *saved;
+  check_microdrive_saves();
   assert( fuse_host_new_microdrive( 8,
                                     &id ) ==
           FUSE_HOST_OPERATION_INVALID_ARGUMENT );
@@ -88,7 +146,8 @@ check_microdrive( void )
   fuse_microdrive_info_free( saved );
   fuse_microdrive_info_free( info );
   assert( fuse_host_copy_microdrive_info( 5, &info ) == OK );
-  assert( info->inserted && !info->modified && !info->filename );
+  assert( info->inserted && !info->modified && info->filename &&
+          !strcmp( info->filename, "incoming.mdr" ) );
   fuse_microdrive_info_free( info );
   assert( fuse_host_insert_microdrive( 2, "incoming.mdr", &id ) ==
           FUSE_HOST_OPERATION_NEEDS_DECISION );

@@ -228,9 +228,11 @@ display_write_if_dirty_sinclair( int x, int y )
   offset = display_get_addr( x, y );
 
   /* Read byte, atrr/byte, and screen mode */
-  screen = RAM[ memory_current_screen ];
-  data = screen[ offset ];
-  data2 = display_get_attr_byte( x, y );
+  if( !display_snow_get_chunk( x, y, &data, &data2 ) ) {
+    screen = RAM[ memory_current_screen ];
+    data = screen[ offset ];
+    data2 = display_get_attr_byte( x, y );
+  }
 
   last_chunk_detail = ( display_flash_reversed << 24 ) | ( data2 << 8 ) | data;
   /* And draw it if it is different to what was there last time */

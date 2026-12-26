@@ -33,6 +33,7 @@ libfuse_la_SOURCES += \
                 peripherals/speccyboot.c \
                 peripherals/spectranet.c \
                 peripherals/ula.c \
+                peripherals/ula_snow.c \
                 peripherals/usource.c \
                 peripherals/ttx2000s.c \
                 peripherals/sound/ay.c \
@@ -59,6 +60,7 @@ libfuse_la_SOURCES += \
                 peripherals/ide/divxxx.c \
                 peripherals/ide/ide.c \
                 peripherals/ide/media.c \
+                peripherals/ide/nemoide.c \
                 peripherals/ide/simpleide.c \
                 peripherals/ide/zxatasp.c \
                 peripherals/ide/zxcf.c \
@@ -89,6 +91,7 @@ noinst_HEADERS += \
                   peripherals/speccyboot.h \
                   peripherals/spectranet.h \
                   peripherals/ula.h \
+                  peripherals/ula_snow.h \
                   peripherals/usource.h \
                   peripherals/ttx2000s.h \
                   peripherals/sound/ay.h \
@@ -114,6 +117,7 @@ noinst_HEADERS += \
                   peripherals/ide/divmmc.h \
                   peripherals/ide/divxxx.h \
                   peripherals/ide/ide.h \
+                  peripherals/ide/nemoide.h \
                   peripherals/ide/simpleide.h \
                   peripherals/ide/zxatasp.h \
                   peripherals/ide/zxcf.h \

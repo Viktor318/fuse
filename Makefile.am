@@ -332,6 +332,8 @@ EXTRA_DIST = AUTHORS \
 	     tools/metrics \
 	     tools/test_metrics.py \
 	     hacking/input-refresh.md \
+	     hacking/ula-snow.md \
+	     hacking/z80-halt-fetch.md \
 	     .agents/skills/README.md \
 	     .agents/skills/update-changelog/SKILL.md
 

@@ -57,6 +57,14 @@ v1.10.0-hu.1-ig: 1.10.0). Magának a Fuse-nak a változásai a
   betöltésekor a kártya alaphelyzetbe áll. Az Interface 1 és az
   Interface 2 együttes használatakor az Interface 2 cartridge ROM-ja
   újraindítás után is megmarad.
+- Az upstream `master`-ből: az ULA „hóesése” (a valódi gép képhibája, ha
+  a Z80 I regisztere a lassú memóriára mutat) a 48K és a 128K gépeken;
+  Nemo IDE a Scorpionhoz és a Pentagon 1024-hez; pontosabb jelzőbitek az
+  ismétlődő Z80-utasításoknál és pontosabb HALT-cím; a Microdrive-kazetta
+  az első mentés után megjegyzi a fájlnevét; a klónok SZX pillanatképében
+  a ROM is benne van. Ebben a kiadásban a klónok `.sna` és `.z80` mentése
+  nem figyelmeztet ezekre a gyári ROM-okra, csak a valóban sajátra; a
+  figyelmeztetés a Nemo IDE-t is ismeri, és a menüi magyarul is megvannak.
 
 ## v1.10.1-hu.4 – 2026-11-17
 

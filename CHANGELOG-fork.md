@@ -54,6 +54,15 @@ The changes of Fuse itself are in [ChangeLog](ChangeLog).
   esxDOS sometimes gave "ESXDOS error #06"); loading a snapshot restarts
   the card. With Interface 1 and Interface 2 together, the Interface 2
   cartridge ROM survives a reset.
+- From upstream `master`: the "snow" of the ULA (a picture fault of the
+  real machine, when the I register of the Z80 points to contended
+  memory) on the 48K and 128K machines; Nemo IDE for the Scorpion and
+  the Pentagon 1024; more exact flags of the repeating Z80 instructions
+  and HALT address; a Microdrive cartridge keeps its file name after the
+  first save; the SZX snapshots of the clones contain the ROMs. In this
+  edition saving a clone in `.sna` or `.z80` doesn't warn about these
+  supplied ROMs, only about really custom ones; the warning knows the
+  Nemo IDE, whose menus are in Hungarian too.
 
 ## v1.10.1-hu.4 – 2026-11-17
 

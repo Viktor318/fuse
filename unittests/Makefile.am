@@ -20,9 +20,27 @@
 ##
 ## E-mail: philip-fuse@shadowmagic.org.uk
 
-libfuse_la_SOURCES += unittests/helpers.c unittests/floatingbus.c
+libfuse_la_SOURCES += unittests/helpers.c unittests/floatingbus.c \
+  unittests/ula_snow.c unittests/ula_snow_refresh.c \
+  unittests/ula_snow_render.c unittests/spec128_paging.c unittests/z80_halt.c
 noinst_HEADERS += unittests/helpers.h
-EXTRA_DIST += unittests/fixtures/floatingbus/README.md
+EXTRA_DIST += unittests/fixtures/floatingbus/README.md \
+  unittests/fixtures/snow/README.md \
+  unittests/fixtures/snow/programs.json \
+  unittests/fixtures/snow/baselines.py \
+  unittests/fixtures/snow/refresh_traces.py \
+  unittests/fixtures/snow/rendering.py \
+  unittests/fixtures/snow/qualify.py \
+  unittests/fixtures/snow/ula128_alignment.py \
+  unittests/fixtures/snow/forum_timing.py \
+  unittests/fixtures/snow/test_forum_timing.py \
+  unittests/fixtures/snow/test_qualify.py \
+  unittests/fixtures/snow/hardware-oracles.json \
+  unittests/fixtures/snow/expectations.json \
+  unittests/fixtures/snow/hardware_oracles.py \
+  unittests/fixtures/snow/test_hardware_oracles.py \
+  unittests/fixtures/snow/host_check.py \
+  unittests/fixtures/snow/test_host_check.py
 
 LIFECYCLE_CHECK_TARGETS = check-startup-manager
 if ENABLE_AUTOMATION
@@ -39,6 +57,32 @@ LIFECYCLE_CHECK_TARGETS += check-lua-host
 PHONY_TARGETS += check-lua-host
 check-lua-host: fuse-lua$(EXEEXT) fuse$(EXEEXT)
 	python3 $(srcdir)/unittests/lua_host.py ./fuse-lua$(EXEEXT) ./fuse$(EXEEXT) $(abs_top_srcdir)/roms
+endif
+
+# Synthetic snow regression: pure Python verifier tests need no emulator,
+# the host check drives the real core with snapshots built by
+# unittests/snowsnapshot. Both keep their evidence under the build tree.
+LIFECYCLE_CHECK_TARGETS += check-snow-tools
+PHONY_TARGETS += check-snow-tools
+check-snow-tools:
+	@set -e; cd $(srcdir)/unittests/fixtures/snow; \
+	if python3 -c 'import PIL' 2>/dev/null; then \
+	  PYTHONPATH="$$PWD" python3 -m unittest \
+	    test_host_check test_qualify test_forum_timing test_hardware_oracles; \
+	else echo "SKIP: snow tool tests require Python 3 with Pillow"; fi
+
+if ENABLE_LUA_HOST
+check_PROGRAMS += unittests/snowsnapshot
+unittests_snowsnapshot_SOURCES = unittests/snowsnapshot.c
+unittests_snowsnapshot_CPPFLAGS = $(AM_CPPFLAGS) $(LIBSPECTRUM_CFLAGS)
+unittests_snowsnapshot_LDADD = $(LIBSPECTRUM_LIBS)
+LIFECYCLE_CHECK_TARGETS += check-snow-host
+PHONY_TARGETS += check-snow-host
+check-snow-host: fuse-lua$(EXEEXT) unittests/snowsnapshot$(EXEEXT)
+	python3 $(srcdir)/unittests/fixtures/snow/host_check.py \
+	  ./fuse-lua$(EXEEXT) ./unittests/snowsnapshot$(EXEEXT) \
+	  $(abs_top_srcdir)/roms \
+	  --output $(abs_top_builddir)/snow-host-output
 endif
 PHONY_TARGETS += $(LIFECYCLE_CHECK_TARGETS) check-legacy-engine-link check-startup-ownership
 

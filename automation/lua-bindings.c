@@ -17,6 +17,7 @@
 */
 
 #include "config.h"
+#include <errno.h>
 #include <limits.h>
 #include <string.h>
 #include <lauxlib.h>
@@ -27,6 +28,7 @@
 #include "fuse-host-media.h"
 #include "fuse-host-settings.h"
 #include "host-services.h"
+#include "peripherals/ula_snow.h"
 
 static int
 key( lua_State *L )
@@ -217,14 +219,15 @@ static int
 settings( lua_State *L )
 {
   static const char *const allowed[] = { "auto_load", "tape_traps", "divmmc",
-                                         "interface1", NULL };
+                                         "interface1", "nemoide",
+                                         "late_timings", NULL };
   settings_info *copy;
   fuse_host_operation_result status;
-  int seen[4], value[4], reset_allowed = 0;
+  int seen[6], value[6], reset_allowed = 0;
   size_t i;
   lua_host_require_ready( L ); luaL_checktype( L, 1, LUA_TTABLE );
   lua_host_keys( L, 1, allowed );
-  for( i = 0; i < 4; i++ ) {
+  for( i = 0; i < 6; i++ ) {
     lua_getfield( L, 1, allowed[i] );
     seen[i] = !lua_isnil( L, -1 );
     if( seen[i] ) luaL_checktype( L, -1, LUA_TBOOLEAN );
@@ -239,11 +242,83 @@ settings( lua_State *L )
   if( seen[1] ) copy->tape_traps = value[1];
   if( seen[2] ) copy->divmmc_enabled = value[2];
   if( seen[3] ) copy->interface1 = value[3];
+  if( seen[4] ) copy->nemoide_active = value[4];
+  if( seen[5] ) copy->late_timings = value[5];
   status = fuse_host_apply_settings( copy, reset_allowed );
   fuse_host_free_settings( copy );
   lua_host_operation( L, "apply settings (reset permission must be explicit)",
                       status );
   return 0;
+}
+
+static libspectrum_ide_unit
+nemoide_unit( lua_State *L )
+{
+  size_t length;
+  const char *unit = luaL_checklstring( L, 1, &length );
+  if( length == 6 && !memcmp( unit, "master", 6 ) )
+    return LIBSPECTRUM_IDE_MASTER;
+  if( length == 5 && !memcmp( unit, "slave", 5 ) )
+    return LIBSPECTRUM_IDE_SLAVE;
+  luaL_argerror( L, 1, "expected master or slave" );
+  return LIBSPECTRUM_IDE_MASTER;
+}
+
+static int
+insert_nemoide( lua_State *L )
+{
+  libspectrum_ide_unit unit = nemoide_unit( L );
+  size_t length;
+  const char *path = luaL_checklstring( L, 2, &length );
+  fuse_media_decision_id request;
+  if( !length || strlen( path ) != length )
+    return luaL_argerror( L, 2, "expected a nonempty path without NUL" );
+  lua_host_require_ready( L ); lua_host_resume( L );
+  lua_host_operation( L, "insert NemoIDE media (unresolved decisions require explicit host policy)",
+                      fuse_host_insert_mass_storage( PERIPH_TYPE_NEMOIDE, unit,
+                                                     path, &request ) );
+  return 0;
+}
+
+static int
+eject_nemoide( lua_State *L )
+{
+  libspectrum_ide_unit unit = nemoide_unit( L );
+  fuse_media_decision_id request;
+  lua_host_require_ready( L ); lua_host_resume( L );
+  lua_host_operation( L, "eject NemoIDE media (unresolved decisions require explicit host policy)",
+                      fuse_host_eject_mass_storage( PERIPH_TYPE_NEMOIDE, unit,
+                                                    &request ) );
+  return 0;
+}
+
+static int
+commit_nemoide( lua_State *L )
+{
+  libspectrum_ide_unit unit = nemoide_unit( L );
+  lua_host_require_ready( L ); lua_host_resume( L );
+  lua_host_operation( L, "commit NemoIDE media",
+                      fuse_host_commit_mass_storage( PERIPH_TYPE_NEMOIDE,
+                                                      unit ) );
+  return 0;
+}
+
+static int
+nemoide_info( lua_State *L )
+{
+  libspectrum_ide_unit unit = nemoide_unit( L );
+  fuse_mass_storage_info *info;
+  lua_host_require_ready( L );
+  lua_host_operation( L, "inspect NemoIDE media",
+                      fuse_host_copy_mass_storage_info( PERIPH_TYPE_NEMOIDE,
+                                                        unit, &info ) );
+  lua_newtable( L );
+  lua_pushboolean( L, info->active ); lua_setfield( L, -2, "active" );
+  if( info->backing_name ) lua_pushstring( L, info->backing_name );
+  else lua_pushnil( L );
+  lua_setfield( L, -2, "backing_name" );
+  fuse_mass_storage_info_free( info );
+  return 1;
 }
 
 static int
@@ -296,6 +371,81 @@ stop_rzx( lua_State *L )
   return 0;
 }
 
+static void
+snow_trace_record( const ula_snow_refresh *refresh, void *user )
+{
+  lua_host *h = user;
+  const ula_snow_fetch *f = &refresh->fetch;
+  if( h->snow_trace_error ) return;
+  if( h->snow_trace_count == h->snow_trace_limit ) {
+    if( h->snow_trace_dropped < (unsigned long)LUA_MAXINTEGER )
+      h->snow_trace_dropped++;
+    return;
+  }
+  h->snow_trace_count++;
+  if( fprintf( h->snow_trace,
+      "%lu,%u,%u,%u,%u,%d,%d,%d,%d,%d,%d,%u,%u,%u,%u,%d\n",
+      h->snow_trace_count, (unsigned int)refresh->time, refresh->pc,
+      refresh->i, refresh->r, refresh->cycle, refresh->context.machine,
+      refresh->context.refresh_page, refresh->context.refresh_contended,
+      refresh->context.screen_page, f->effect, f->line, f->column,
+      f->pixel_offset, f->attr_offset, f->page ) < 0 ) h->snow_trace_error = 1;
+}
+
+int
+lua_host_stop_snow_trace( lua_host *h )
+{
+  int error = h->snow_trace_error;
+  if( !h->snow_trace ) return 0;
+  ula_snow_set_observer( NULL, NULL );
+  if( fclose( h->snow_trace ) ) error = 1;
+  h->snow_trace = NULL;
+  return error;
+}
+
+static int
+trace_snow( lua_State *L )
+{
+  lua_host *h = lua_host_context( L );
+  size_t length;
+  const char *path;
+  lua_Integer limit;
+  luaL_checktype( L, 1, LUA_TSTRING );
+  path = luaL_checklstring( L, 1, &length );
+  limit = lua_isnoneornil( L, 2 ) ? 100000 : luaL_checkinteger( L, 2 );
+  lua_host_require_ready( L );
+  if( !length || length >= 4096 || strlen( path ) != length ||
+      limit < 1 || limit > 1000000 )
+    return lua_host_fail( L, "trace path invalid or limit outside 1..1000000" );
+  if( h->snow_trace ) return lua_host_fail( L, "snow trace already active" );
+  h->snow_trace = fopen( path, "w" );
+  if( !h->snow_trace ) return luaL_error( L, "cannot open snow trace %s: %s",
+                                        path, strerror( errno ) );
+  h->snow_trace_count = h->snow_trace_dropped = 0;
+  h->snow_trace_limit = limit;
+  h->snow_trace_error = 0;
+  if( fprintf( h->snow_trace, "sequence,time,pc,i,r,cycle,machine,refresh_page,"
+               "contended,screen,effect,line,column,pixel,attr,page\n" ) < 0 ) {
+    h->snow_trace_error = 1;
+    lua_host_stop_snow_trace( h );
+    return lua_host_fail( L, "cannot write snow trace header" );
+  }
+  ula_snow_set_observer( snow_trace_record, h );
+  return 0;
+}
+
+static int
+stop_snow_trace( lua_State *L )
+{
+  lua_host *h = lua_host_context( L );
+  lua_host_require_ready( L );
+  if( lua_host_stop_snow_trace( h ) )
+    return lua_host_fail( L, "cannot finalize snow trace" );
+  lua_pushinteger( L, h->snow_trace_count );
+  lua_pushinteger( L, h->snow_trace_dropped );
+  return 2;
+}
+
 static const luaL_Reg bindings[] = {
   {"start", lua_host_start}, {"run", lua_host_run}, {"key", key},
   {"release_all", release_all},
@@ -303,10 +453,13 @@ static const luaL_Reg bindings[] = {
   {"expect", expect}, {"open", open_file}, {"play_rzx", play_rzx},
   {"stop_rzx", stop_rzx},
   {"insert_tape", insert_tape}, {"insert_disk", insert_disk},
+  {"insert_nemoide", insert_nemoide}, {"eject_nemoide", eject_nemoide},
+  {"commit_nemoide", commit_nemoide}, {"nemoide_info", nemoide_info},
   {"tape_play", tape_play},
   {"tape_stop", tape_stop}, {"tape_rewind", tape_rewind}, {"reset", reset},
   {"machine", machine}, {"settings", settings}, {"record_rzx", record_rzx},
-  {"save_snapshot", save_snapshot}, {NULL, NULL}
+  {"save_snapshot", save_snapshot}, {"trace_snow", trace_snow},
+  {"stop_snow_trace", stop_snow_trace}, {NULL, NULL}
 };
 void
 lua_host_libraries( lua_State *L, lua_host *h, int argc, char **argv )

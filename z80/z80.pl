@@ -176,16 +176,17 @@ sub cpir_cpdr ($) {
 	  ( bytetemp & FLAG_S );
 	if(F & FLAG_H) bytetemp--;
 	F |= ( bytetemp & FLAG_3 ) | ( (bytetemp&0x02) ? FLAG_5 : 0 );
-	Q = F;
 	if( ( F & ( FLAG_V | FLAG_Z ) ) == FLAG_V ) {
 	  contend_read_no_mreq( HL, 1 ); contend_read_no_mreq( HL, 1 );
 	  contend_read_no_mreq( HL, 1 ); contend_read_no_mreq( HL, 1 );
 	  contend_read_no_mreq( HL, 1 );
 	  PC-=2;
 	  z80.memptr.w = PC+1;
+	  F = ( F & ~( FLAG_3 | FLAG_5 ) ) | ( PCH & ( FLAG_3 | FLAG_5 ) );
 	} else {
 	  z80.memptr.w$modifier;
 	}
+	Q = F;
 	HL$modifier;
       }
 CODE
@@ -259,6 +260,21 @@ sub ini_ind ($) {
 CODE
 }
 
+# Extra flag changes visible on interrupt (David Banks, Z80Decoder,
+# Undocumented Flags). B is already decremented; N holds data bit 7.
+my $io_repeat = << 'CODE';
+	  PC -= 2;
+	  z80.memptr.w = PC + 1;
+	  F = ( F & ~( FLAG_3 | FLAG_5 ) ) | ( PCH & ( FLAG_3 | FLAG_5 ) );
+	  if( F & FLAG_C ) {
+	    adjusted_b += ( F & FLAG_N ) ? -1 : 1;
+	    /* Keep H only if adjusting B crossed a nibble boundary. */
+	    if( !( ( B ^ adjusted_b ) & 0x10 ) ) F &= ~FLAG_H;
+	  }
+	  F ^= parity_table[ adjusted_b & 7 ] ^ FLAG_P;
+CODE
+chomp $io_repeat;
+
 sub inir_indr ($) {
 
     my( $opcode ) = @_;
@@ -280,14 +296,15 @@ sub inir_indr ($) {
             ( ( initemp2 < initemp ) ? FLAG_H | FLAG_C : 0 ) |
             ( parity_table[ ( initemp2 & 0x07 ) ^ B ] ? FLAG_P : 0 ) |
             sz53_table[B];
-	Q = F;
 
 	if( B ) {
+	  libspectrum_byte adjusted_b = B;
 	  contend_write_no_mreq( HL, 1 ); contend_write_no_mreq( HL, 1 );
 	  contend_write_no_mreq( HL, 1 ); contend_write_no_mreq( HL, 1 );
 	  contend_write_no_mreq( HL, 1 );
-	  PC -= 2;
+$io_repeat
 	}
+	Q = F;
         HL$modifier$modifier;
       }
 CODE
@@ -330,14 +347,15 @@ sub ldir_lddr ($) {
 	bytetemp += A;
 	F = ( F & ( FLAG_C | FLAG_Z | FLAG_S ) ) | ( BC ? FLAG_V : 0 ) |
 	  ( bytetemp & FLAG_3 ) | ( (bytetemp & 0x02) ? FLAG_5 : 0 );
-	Q = F;
 	if(BC) {
 	  contend_write_no_mreq( DE, 1 ); contend_write_no_mreq( DE, 1 );
 	  contend_write_no_mreq( DE, 1 ); contend_write_no_mreq( DE, 1 );
 	  contend_write_no_mreq( DE, 1 );
 	  PC-=2;
 	  z80.memptr.w = PC+1;
+	  F = ( F & ~( FLAG_3 | FLAG_5 ) ) | ( PCH & ( FLAG_3 | FLAG_5 ) );
 	}
+	Q = F;
         HL$modifier; DE$modifier;
       }
 CODE
@@ -365,14 +383,15 @@ sub otir_otdr ($) {
             ( ( outitemp2 < outitemp ) ? FLAG_H | FLAG_C : 0 ) |
             ( parity_table[ ( outitemp2 & 0x07 ) ^ B ] ? FLAG_P : 0 ) |
             sz53_table[B];
-	Q = F;
 
 	if( B ) {
+	  libspectrum_byte adjusted_b = B;
 	  contend_read_no_mreq( BC, 1 ); contend_read_no_mreq( BC, 1 );
 	  contend_read_no_mreq( BC, 1 ); contend_read_no_mreq( BC, 1 );
 	  contend_read_no_mreq( BC, 1 );
-	  PC -= 2;
+$io_repeat
 	}
+	Q = F;
       }
 CODE
 }
@@ -1153,6 +1172,7 @@ shift
 	contend_read( PC, 4 );
 	opcode2 = readbyte_internal( PC ); PC++;
 	R++;
+        Z80_OBSERVE_REFRESH( tstates - 1, R, PC - 1, ULA_SNOW_M1 );
 #ifdef HAVE_ENOUGH_MEMORY
 	switch(opcode2) {
 shift

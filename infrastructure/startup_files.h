@@ -27,6 +27,7 @@ typedef struct fuse_start_files {
   utils_file mdr[8];
 
   /* Owned copies: insertion may replace the corresponding settings strings. */
+  char *nemoide_master, *nemoide_slave;
   char *simpleide_master, *simpleide_slave;
   char *zxatasp_master, *zxatasp_slave;
   char *zxcf, *divide_master, *divide_slave, *divmmc, *zxmmc;

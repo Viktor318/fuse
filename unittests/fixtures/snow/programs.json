@@ -1,0 +1,47 @@
+[
+  {
+    "file": "snowhold.tap",
+    "bytes": 518,
+    "sha256": "534a5e340cbef8ac32f09e67e9795a2e9f3213943458c15e209d62e23fe2b71e",
+    "machines": [
+      "48"
+    ],
+    "provenance": "Local Woodmass ZIP (2025-05-27), GPL source included"
+  },
+  {
+    "file": "snow.tap",
+    "bytes": 7157,
+    "sha256": "d930335f0455604c0e0082f20105f82cc0d85f1e2a4daa30f124132cd041e74a",
+    "machines": [
+      "48"
+    ],
+    "provenance": "User-supplied SnowTests directory; upstream archive linked by Weiv, exact redistribution permission unconfirmed"
+  },
+  {
+    "file": "snow48+.tap",
+    "bytes": 7288,
+    "sha256": "7753bcc7f9c04c491ff9ae8c3ea769db8851fed99174aeac354c1248ad2a3eff",
+    "machines": [
+      "48"
+    ],
+    "provenance": "User-supplied SnowTests directory; upstream archive linked by Weiv, exact redistribution permission unconfirmed"
+  },
+  {
+    "file": "snow128+.tap",
+    "bytes": 7288,
+    "sha256": "a239d527f20e3ce9e968e1ed625bcb8de6a8326d5c821fb7fb189cc18c8bbc52",
+    "machines": [
+      "128"
+    ],
+    "provenance": "User-supplied SnowTests directory; upstream archive linked by Weiv, exact redistribution permission unconfirmed"
+  },
+  {
+    "file": "ula128.tap",
+    "bytes": 16338,
+    "sha256": "59578bae6352d6a92b1887b392ee786aa9f162624a1ddef9541037b517b0c90f",
+    "machines": [
+      "128"
+    ],
+    "provenance": "User-supplied SnowTests directory; upstream archive linked by Weiv, exact redistribution permission unconfirmed"
+  }
+]

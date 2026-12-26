@@ -145,6 +145,10 @@ execute_session( lua_host *h )
   int status;
   if( !L ) return 1;
   message = execute_lua( L, h );
+  if( lua_host_stop_snow_trace( h ) && !h->failure ) {
+    h->failure = "capture-error";
+    message = "cannot finalize snow trace";
+  }
   message = capture_failure( h, message );
   status = lua_host_write_result( h, message ) || h->failure != NULL;
   if( shutdown_session( h ) ) status = 1;

@@ -21,6 +21,7 @@
 #include "display_internal.h"
 #include "fuse.h"
 #include "machine.h"
+#include "memory_pages.h"
 #include "peripherals/scld.h"
 #include "rectangle.h"
 
@@ -32,6 +33,14 @@ static libspectrum_qword display_is_dirty[ DISPLAY_SCREEN_HEIGHT ];
 /* Which eight-pixel chunks on each line may need to be redisplayed. Bit 0
    corresponds to pixels 0-7, bit 31 to pixels 248-255. */
 static libspectrum_dword display_maybe_dirty[ DISPLAY_HEIGHT ];
+
+/* A fetch override is valid only for this emulated frame. Pixels remain in
+   display_last_screen after expiry; requeue these chunks to restore ordinary
+   RAM next frame even when software makes no screen writes. */
+static int snow_present;
+static libspectrum_dword snow_mask[ DISPLAY_HEIGHT ];
+static libspectrum_byte snow_data[ DISPLAY_HEIGHT ][ DISPLAY_WIDTH_COLS ];
+static libspectrum_byte snow_attr[ DISPLAY_HEIGHT ][ DISPLAY_WIDTH_COLS ];
 
 /* This value signifies that the entire line must be redisplayed */
 static libspectrum_qword display_all_dirty;
@@ -245,6 +254,11 @@ copy_critical_region_line( int y, int x, int end )
 static void
 copy_critical_region( int beam_x, int beam_y )
 {
+  /* Fetch completion can lead the pixel beam. Never rewind that frontier
+     and later overwrite already-fetched bytes from a different screen. */
+  if( beam_y < critical_region_y ||
+      ( beam_y == critical_region_y && beam_x <= critical_region_x ) ) return;
+
   if( critical_region_y == beam_y ) {
 
     copy_critical_region_line( critical_region_y, critical_region_x, beam_x );
@@ -262,6 +276,112 @@ copy_critical_region( int beam_x, int beam_y )
   }
 
   critical_region_x = beam_x;
+}
+
+static void
+capture_chunk( int x, int y, libspectrum_byte data, libspectrum_byte attr )
+{
+  libspectrum_dword bit = (libspectrum_dword)1 << x;
+  snow_data[y][x] = data;
+  snow_attr[y][x] = attr;
+  snow_mask[y] |= bit;
+  snow_present = 1;
+  display_maybe_dirty[y] |= bit;
+  /* Normally the collided chunk has not yet been committed. Also handle an
+     eager critical-region flush at the same instruction boundary. */
+  if( y < critical_region_y ||
+      ( y == critical_region_y && x < critical_region_x ) )
+    display_write_if_dirty( x, y );
+}
+
+void
+display_snow_set_chunk( int x, int y, libspectrum_byte data,
+                        libspectrum_byte attr )
+{
+  capture_chunk( x, y, data, attr );
+}
+
+/* Called only at the selected classic bank register's clocked trailing edge,
+   before its state changes. Not a barrier for untimed edits or all RAM writes.
+   The independent half-clock bridge gives bitmap/attribute samples at
+   3.5/4.5/5.5/6.5 T after the first six-T contention slot. ULA-before-CPU edge
+   ordering means integer I/O ends 4/5/6/7 have sampled 1/2/3/4 bytes. */
+void
+display_capture_128_bank( int new_screen )
+{
+  libspectrum_dword first, elapsed, phase;
+  int x, y, complete, partial = -1;
+  libspectrum_byte data, attr;
+
+  first = machine_current->line_times[DISPLAY_BORDER_HEIGHT] +
+          4 * DISPLAY_BORDER_WIDTH_COLS - 1;
+  if( tstates < first ) return;
+  elapsed = tstates - first;
+  y = elapsed / machine_current->timings.tstates_per_line;
+  if( y >= DISPLAY_HEIGHT ) return;
+  phase = elapsed % machine_current->timings.tstates_per_line;
+  if( phase >= 128 ) {
+    complete = DISPLAY_WIDTH_COLS;
+  } else {
+    x = ( phase / 8 ) * 2;
+    phase &= 7;
+    complete = x + ( phase >= 7 ? 2 : phase >= 5 ? 1 : 0 );
+    if( phase == 4 ) partial = x;
+    if( phase == 6 ) partial = x + 1;
+  }
+  copy_critical_region( complete, y );
+  if( partial >= 0 &&
+      !( snow_mask[y] & ( (libspectrum_dword)1 << partial ) ) ) {
+    /* Only the bitmap has been fetched. Its attribute comes from the new
+       page half a T later, before another CPU store can change that byte.
+       Existing snow overrides already describe their captured fetch. */
+    data = RAM[memory_current_screen][display_line_start[y] + partial];
+    attr = RAM[new_screen][display_attr_start[y] + partial];
+    capture_chunk( partial, y, data, attr );
+  }
+}
+
+int
+display_snow_get_chunk( int x, int y, libspectrum_byte *data,
+                        libspectrum_byte *attr )
+{
+  if( !( snow_mask[y] & ( (libspectrum_dword)1 << x ) ) ) return 0;
+  *data = snow_data[y][x];
+  *attr = snow_attr[y][x];
+  return 1;
+}
+
+void
+display_snow_commit_first( int x, int y )
+{
+  /* The even fetch precedes the duplicate refresh, inside this same M1.
+     Commit its display history before subsequent CPU writes can change RAM.
+     This cache is NOT the duplicate's data source: the second burst re-reads
+     the retained address against the current video bank. Use fetch coordinates
+     because IRQ/NMI observation precedes advancing global time. */
+  if( y > critical_region_y ||
+      ( y == critical_region_y && x >= critical_region_x ) )
+    copy_critical_region( x + 1, y );
+}
+
+static void
+snow_expire( void )
+{
+  size_t y;
+  if( !snow_present ) return;
+  for( y = 0; y < DISPLAY_HEIGHT; y++ ) {
+    display_maybe_dirty[y] |= snow_mask[y];
+    snow_mask[y] = 0;
+  }
+  snow_present = 0;
+}
+
+void
+display_snow_reset( void )
+{
+  snow_expire();
+  critical_region_x = critical_region_y = 0;
+  display_cached_beam_tstates = (libspectrum_dword)-1;
 }
 
 void
@@ -382,6 +502,7 @@ display_dirty_init( void )
 {
   display_all_dirty = ( (libspectrum_qword)1 <<
                         DISPLAY_SCREEN_WIDTH_COLS ) - 1;
+  display_snow_reset();
 }
 
 void
@@ -390,6 +511,7 @@ display_dirty_frame_begin( void )
   /* Machine timing may have changed on reset. */
   display_cached_beam_tstates = ( libspectrum_dword ) - 1;
   copy_critical_region( DISPLAY_WIDTH_COLS, DISPLAY_HEIGHT - 1 );
+  snow_expire();
   critical_region_x = critical_region_y = 0;
 }
 

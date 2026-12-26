@@ -31,5 +31,6 @@ void machines_periph_128( void );
 void machines_periph_plus3( void );
 void machines_periph_timex( void );
 void machines_periph_pentagon( void );
+void machines_periph_zxbus( void );
 
 #endif  /* #ifndef FUSE_MACHINES_PERIPH_H */

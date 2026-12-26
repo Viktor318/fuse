@@ -35,6 +35,7 @@ struct fuse_host_config {
   int sound;
   int auto_load;
   int tape_traps;
+  int late_timings;
   int divmmc_enabled;
   int interface1;
   joystick_type_t joystick_output[3];
@@ -51,6 +52,7 @@ fuse_host_config_alloc( void )
   config->sound = defaults.sound;
   config->auto_load = defaults.auto_load;
   config->tape_traps = defaults.tape_traps;
+  config->late_timings = defaults.late_timings;
   config->divmmc_enabled = defaults.divmmc_enabled;
   config->interface1 = defaults.interface1;
   config->joystick_output[0] = defaults.joystick_1_output;
@@ -102,6 +104,14 @@ fuse_host_config_set_tape_traps( fuse_host_config *config, int enabled )
 }
 
 int
+fuse_host_config_set_late_timings( fuse_host_config *config, int enabled )
+{
+  if( !config || ( enabled != 0 && enabled != 1 ) ) return 1;
+  config->late_timings = enabled;
+  return 0;
+}
+
+int
 fuse_host_config_set_divmmc( fuse_host_config *config, int enabled )
 {
   if( !config || ( enabled != 0 && enabled != 1 ) ) return 1;
@@ -143,6 +153,7 @@ fuse_engine_apply_config( const fuse_host_config *config )
   settings_current.sound = config->sound;
   settings_current.auto_load = config->auto_load;
   settings_current.tape_traps = config->tape_traps;
+  settings_current.late_timings = config->late_timings;
   settings_current.divmmc_enabled = config->divmmc_enabled;
   settings_current.interface1 = config->interface1;
   settings_current.joystick_1_output = config->joystick_output[0];
@@ -157,6 +168,7 @@ fuse_settings_apply( const settings_info *candidate, int allow_reset,
 {
   int update_peripherals, rom_only, needs_reset = 0, i;
   int graphics_changed, text_changed, printer_error = 0;
+  int timings_changed;
   const char *target = NULL;
   settings_info previous;
   *error = 0;
@@ -176,6 +188,11 @@ fuse_settings_apply( const settings_info *candidate, int allow_reset,
     }
     if( !target ) return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
   }
+
+  /* Line times and contention tables are rebuilt by machine_reset(). Do not
+     accept a timing change while retaining the previous machine timing data. */
+  timings_changed = candidate->late_timings != settings_current.late_timings;
+  if( timings_changed && !allow_reset ) return FUSE_HOST_OPERATION_NEEDS_RESET;
 
   if( update_peripherals && !target ) {
     /* The existing precheck reads the candidate without activating devices. */
@@ -208,7 +225,8 @@ fuse_settings_apply( const settings_info *candidate, int allow_reset,
   if( text_changed ) printer_close_output( 0 );
   settings_replace( &settings_current, candidate );
   if( target ) *error = machine_select_id( target );
-  else if( update_peripherals && periph_update() ) *error = machine_reset( 1 );
+  else if( ( update_peripherals && periph_update() ) || timings_changed )
+    *error = machine_reset( 1 );
   if( graphics_changed ) printer_error |= printer_open_output( 1 );
   if( text_changed ) printer_error |= printer_open_output( 0 );
   if( !rom_only && fuse_emulation_unpause() ) *error = 1;

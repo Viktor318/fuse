@@ -57,9 +57,9 @@ typedef struct memory_page {
   int contended;		/* Are reads/writes to this page contended? */
 
   int source;	                /* Where did this page come from? */
-  int save_to_snapshot;         /* Set if this page should be saved snapshots
-                                   (set only if this page would not normally be
-                                    saved; things like RAM are always saved) */
+  int save_to_snapshot;         /* Marks custom ROMs or cartridge pages needing
+                                   preservation. Not a universal save switch:
+                                   some ROMs and RAM are always captured. */
 
   int page_num;			/* Which page from the source */
   libspectrum_word offset;	/* How far into the page this chunk starts */

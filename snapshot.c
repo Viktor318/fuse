@@ -482,6 +482,7 @@ static const snapshot_loss snapshot_losses[] = {
   { libspectrum_snap_zxatasp_active, "ZXATASP", 1, 1 },
   { libspectrum_snap_zxcf_active, "ZXCF", 1, 1 },
   { libspectrum_snap_simpleide_active, "Simple IDE", 1, 1 },
+  { libspectrum_snap_nemoide_active, "Nemo IDE", 1, 1 },
   { libspectrum_snap_divide_active, "DivIDE", 1, 1 },
   { libspectrum_snap_divmmc_active, "DivMMC", 1, 1 },
   { libspectrum_snap_zxmmc_active, "ZXMMC", 1, 1 },
@@ -645,6 +646,11 @@ int snapshot_write( const char *filename )
 
   error = snapshot_copy_to( snap );
   if( error ) { libspectrum_snap_free( snap ); return error; }
+
+  /* The clones put their supplied ROMs in every snapshot: that is for SZX.
+     Leaving them out of the other formats is no loss worth a warning */
+  if( type != LIBSPECTRUM_ID_SNAPSHOT_SZX && !memory_custom_rom() )
+    libspectrum_snap_set_custom_rom( snap, 0 );
 
   flags = 0;
   length = 0;

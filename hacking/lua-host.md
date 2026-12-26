@@ -78,7 +78,7 @@ end
 
 `start` accepts `machine` (generated default, currently `48`), `rom_directory` (default `roms`),
 `roms` (logical ROM names mapped to explicit custom file paths), `auto_load`,
-`tape_traps`, `divmmc`, `interface1` and `capture`. ROM files are copied through
+`tape_traps`, `divmmc`, `interface1`, `late_timings` and `capture`. ROM files are copied through
 the normal host ROM provider. Standard names are resolved only in the chosen
 ROM directory; an override is explicitly marked custom.
 
@@ -103,16 +103,75 @@ Other operations:
 | `key(name, pressed)`, `release_all()` | Spectrum matrix input; names include lowercase letters, digits, space, enter, caps and symbol |
 | `read8(address)`, `read_memory(address, length)` | Read mapped memory; the latter returns a Lua byte string |
 | `registers()` | Copy CPU register values at a debugger stop |
-| `settings(table, allow_reset)` | Apply auto_load, tape_traps, divmmc and interface1 through the existing settings model; reset permission defaults false |
+| `settings(table, allow_reset)` | Apply auto_load, tape_traps, divmmc, interface1, nemoide and late_timings through the existing settings model; reset permission defaults false |
 | `reset(kind)`, `machine(id)` | Soft/hard reset or machine selection |
 | `open(path)`, `save_snapshot(path)` | Existing media identification/open and chosen-target snapshot save |
 | `insert_tape(path)`, `tape_play()`, `tape_stop()`, `tape_rewind()` | Explicit tape insertion/transport; play toggles the transport |
 | `insert_disk(controller, slot, path)` | Explicit floppy insertion; zero-based slot and plus3/beta/plusd/opus/disciple/didaktik controller |
+| `insert_nemoide(unit, path)`, `eject_nemoide(unit)`, `commit_nemoide(unit)` | Insert, eject or explicitly commit an HDF; unit is `master` or `slave` |
+| `nemoide_info(unit)` | Return `{active=boolean, backing_name=string or nil}` for a NemoIDE drive |
 | `record_rzx(path)`, `stop_rzx()`, `play_rzx(path)` | Recording with an embedded snapshot and replay |
+| `trace_snow(path, limit)`, `stop_snow_trace()` | Bounded diagnostic refresh CSV; stop returns written and dropped record counts |
+
+`late_timings` is a strict boolean, defaulting to `false` (early timings).
+`true` shifts the ULA timing origin by one T-state, rebuilding both scanline
+and contention timing data through the normal machine reset path. Prefer
+selecting it at startup when comparing hardware timing variants:
+
+```lua
+fuse.start { machine = "48", late_timings = true }
+-- Changing the value at runtime requires explicit hard-reset permission:
+fuse.settings({ late_timings = false }, true)
+-- Reapplying the same value does not reset and needs no permission:
+fuse.settings { late_timings = false }
+```
+
+A runtime timing change without permission fails without changing settings or
+resetting the CPU, including a request that also changes other settings. Machine
+reselection and soft/hard resets retain the chosen timing variant; shifts do not
+accumulate. The SZX format defines the alternate-timings flag only for the
+16K, 48K and 128K models; loading a +2/+2A/+3 SZX therefore restores early
+timings and those models' SZX round trips do not preserve this setting. The
+effective value is included as
+`settings.late_timings` in `result.json`, including runs without media capture.
 
 Open keeps current host joystick mappings when a snapshot offers replacements.
 Other unresolved media decisions fail the scenario rather than silently saving
 or discarding changes. Save/record paths are explicit overwrite authorization.
+
+NemoIDE is available only on ZX-BUS machines (Scorpion and Pentagon 1024).
+Enable it with `fuse.settings({nemoide=true}, true)` before inserting a drive;
+the second argument explicitly permits the required hard reset. Insertion does
+not commit disk changes. Call `commit_nemoide` explicitly before ejecting or
+replacing a dirty drive, or before the script ends: unresolved dirty-media
+operations fail, and session shutdown discards uncommitted IDE changes.
+NemoIDE is not represented in SZX or other snapshot files; opening one disables
+the interface, and saving one while it is active reports major information loss.
+
+## Refresh diagnostic traces
+
+`trace_snow(path, limit)` explicitly authorises overwriting a CSV at `path`.
+It observes eligible refresh ranges on 16K/48K/128K/+2 without changing the
+CPU, screen RAM or rendering. Snow rendering itself is enabled by default on
+those machines; starting/stopping a trace does not control it.
+`limit` defaults to 100000, range 1..1000000.
+A second concurrent trace is rejected. Stop before starting another trace:
+
+```lua
+fuse.trace_snow(arg[1], 100000)
+fuse.run { frames = 3 }
+local written, dropped = fuse.stop_snow_trace()
+fuse.expect(written > 0 and dropped == 0, "incomplete refresh trace")
+```
+
+The CSV records frame-local refresh time, core PC, I/R, cycle type, resolved
+RAM mapping and predicted snow/duplicate fetches. It includes noncollision
+phases but is not a complete CPU bus trace. Files close on script return/error;
+write/close errors fail the scenario. Explicitly check dropped records for
+qualification; automatic cleanup alone does not guarantee a complete trace.
+The CSV is an explicit diagnostic output, not an entry in `result.json`'s
+standard PNG/PCM artifact map. See [ula-snow.md](ula-snow.md) for field values,
+time conventions, HALT bookkeeping caveats and the independent test workflow.
 
 ## Results and evidence
 

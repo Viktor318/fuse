@@ -805,6 +805,8 @@ const i18n_entry i18n_hu_table[] = {
     "Multiface piros &gomb" },
   { "Mute",
     "Némítás" },
+  { "N&emo 8-bit IDE",
+    "N&emo 8 bites IDE" },
   { "Networking blocked (loopback/firewall?); Spectranet disabled",
     "A hálózat le van tiltva (tűzfal?); a Spectranet kikapcsolva" },
   { "Never",

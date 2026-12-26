@@ -89,6 +89,26 @@ dirty_zxcf( void )
   for( i = 0; i < 512; i++ ) writeport_internal( 0x00b4, 0x5a );
 }
 
+static void
+dirty_nemoide( libspectrum_ide_unit unit, unsigned char low, unsigned char high )
+{
+  int i;
+  /* Write one ATA sector through the emulated NemoIDE ports. The channel
+     uses DATA16_DATA2, so the high byte is latched on the secondary data
+     port before the low-byte write completes each word. */
+  writeport_internal( 0x00d0, unit == LIBSPECTRUM_IDE_SLAVE ? 0xf0 : 0xe0 );
+  writeport_internal( 0x0030, 0 );
+  writeport_internal( 0x0050, 1 );
+  writeport_internal( 0x0070, 0 );
+  writeport_internal( 0x0090, 0 );
+  writeport_internal( 0x00b0, 0 );
+  writeport_internal( 0x00f0, 0x30 );
+  for( i = 0; i < 256; i++ ) {
+    writeport_internal( 0x0011, high );
+    writeport_internal( 0x0010, low );
+  }
+}
+
 static ui_confirm_save_t
 cancel_dirty_drive( const char *message )
 {
@@ -457,13 +477,22 @@ filesystem_tests( void )
     settings_current.zxmmc_enabled = 0;
     assert( fuse_host_select_machine( "48" ) == OK );
     {
-      const periph_type controllers[] = { PERIPH_TYPE_SIMPLEIDE, PERIPH_TYPE_ZXATASP, PERIPH_TYPE_DIVIDE };
+      const periph_type controllers[] = {
+        PERIPH_TYPE_NEMOIDE, PERIPH_TYPE_SIMPLEIDE,
+        PERIPH_TYPE_ZXATASP, PERIPH_TYPE_DIVIDE
+      };
       for( size_t i = 0; i < sizeof(controllers) / sizeof(controllers[0]); i++ ) {
         periph_type controller = controllers[i];
         fuse_mass_storage_info *master, *slave;
+        settings_current.nemoide_active = controller == PERIPH_TYPE_NEMOIDE;
         settings_current.simpleide_active = controller == PERIPH_TYPE_SIMPLEIDE;
         settings_current.zxatasp_active = controller == PERIPH_TYPE_ZXATASP;
         settings_current.divide_enabled = controller == PERIPH_TYPE_DIVIDE;
+        /* Nemo IDE is a ZX-BUS card and is only present on machines with
+           ZX-BUS slots */
+        assert( fuse_host_select_machine(
+                  controller == PERIPH_TYPE_NEMOIDE ? "scorpion" : "48" )
+                == OK );
         periph_update();
         assert( fuse_host_insert_mass_storage( controller,
                                                LIBSPECTRUM_IDE_MASTER,
@@ -490,6 +519,177 @@ filesystem_tests( void )
       }
       settings_current.divide_enabled = 0;
       periph_update();
+    }
+    {
+      /* NemoIDE quit-list regression: both drives must surface in the
+         amended order, master before slave, and every decision honoured. */
+      fuse_quit_request quit;
+      fuse_mass_storage_info *info;
+      memory_file *saved;
+      settings_current.nemoide_active = 1;
+      assert( fuse_host_select_machine( "scorpion" ) == OK );
+      periph_update();
+      assert( fuse_host_insert_mass_storage( PERIPH_TYPE_NEMOIDE,
+                                             LIBSPECTRUM_IDE_MASTER,
+                                             "media/drive.hdf", &id ) == OK );
+      assert( fuse_host_insert_mass_storage( PERIPH_TYPE_NEMOIDE,
+                                             LIBSPECTRUM_IDE_SLAVE,
+                                             "media/card.hdf", &id ) == OK );
+      dirty_nemoide( LIBSPECTRUM_IDE_MASTER, 0x5a, 0xa5 );
+      dirty_nemoide( LIBSPECTRUM_IDE_SLAVE, 0x3c, 0xc3 );
+      assert( fuse_host_request_quit( &quit ) ==
+              FUSE_HOST_OPERATION_NEEDS_DECISION );
+      assert( quit.media == FUSE_QUIT_MASS_STORAGE && quit.id &&
+              quit.mass_storage_controller == PERIPH_TYPE_NEMOIDE &&
+              quit.mass_storage_unit == LIBSPECTRUM_IDE_MASTER &&
+              quit.has_save_target );
+      id = quit.id;
+      assert( fuse_host_answer_quit( id, FUSE_MEDIA_DECISION_CANCEL, NULL,
+                                     &quit ) == FUSE_HOST_OPERATION_CANCELLED );
+      assert( fuse_host_answer_quit( id, FUSE_MEDIA_DECISION_DISCARD, NULL,
+                                     &quit ) == FUSE_HOST_OPERATION_STALE );
+      /* Cancel aborted the quit: a fresh request offers the master again
+         and both drives remain dirty and mounted. */
+      assert( fuse_host_request_quit( &quit ) ==
+              FUSE_HOST_OPERATION_NEEDS_DECISION && quit.id &&
+              quit.mass_storage_unit == LIBSPECTRUM_IDE_MASTER );
+      /* A failing write during a quit Save is masked as legacy Fuse does:
+         the answer advances to the slave, the drive is ejected and its
+         cached data is dropped with the file left unchanged. */
+      filesystem.fail_write = 1;
+      assert( fuse_host_answer_quit( quit.id, FUSE_MEDIA_DECISION_SAVE,
+                                     NULL, &quit ) ==
+              FUSE_HOST_OPERATION_NEEDS_DECISION );
+      filesystem.fail_write = 0;
+      assert( quit.media == FUSE_QUIT_MASS_STORAGE &&
+              quit.mass_storage_controller == PERIPH_TYPE_NEMOIDE &&
+              quit.mass_storage_unit == LIBSPECTRUM_IDE_SLAVE );
+      saved = memory_find( "media/drive.hdf" );
+      assert( saved->length == 128 + 512 && saved->data[128] == 0x00 &&
+              saved->data[129] == 0x00 );
+      /* Discard drops the slave's dirty cache and completes the quit. */
+      assert( fuse_host_answer_quit( quit.id, FUSE_MEDIA_DECISION_DISCARD,
+                                     NULL, &quit ) ==
+              FUSE_HOST_OPERATION_READY_TO_SHUT_DOWN );
+      saved = memory_find( "media/card.hdf" );
+      assert( saved->data[128] == 0xa5 );
+      assert( fuse_host_request_quit( &quit ) ==
+              FUSE_HOST_OPERATION_EXITING );
+      fuse_exiting = 0;
+      /* Both failed-save and discard eject the drive with the file intact. */
+      assert( fuse_host_copy_mass_storage_info( PERIPH_TYPE_NEMOIDE,
+                                                LIBSPECTRUM_IDE_MASTER,
+                                                &info ) == OK );
+      assert( !info->backing_name );
+      fuse_mass_storage_info_free( info );
+      assert( fuse_host_copy_mass_storage_info( PERIPH_TYPE_NEMOIDE,
+                                                LIBSPECTRUM_IDE_SLAVE,
+                                                &info ) == OK );
+      assert( !info->backing_name );
+      fuse_mass_storage_info_free( info );
+      /* Save at quit commits to the attached backing; cancel leaves the
+         slave dirty and mounted. */
+      assert( fuse_host_insert_mass_storage( PERIPH_TYPE_NEMOIDE,
+                                             LIBSPECTRUM_IDE_MASTER,
+                                             "media/drive.hdf", &id ) == OK );
+      assert( fuse_host_insert_mass_storage( PERIPH_TYPE_NEMOIDE,
+                                             LIBSPECTRUM_IDE_SLAVE,
+                                             "media/card.hdf", &id ) == OK );
+      dirty_nemoide( LIBSPECTRUM_IDE_MASTER, 0x5a, 0xa5 );
+      dirty_nemoide( LIBSPECTRUM_IDE_SLAVE, 0x3c, 0xc3 );
+      assert( fuse_host_request_quit( &quit ) ==
+              FUSE_HOST_OPERATION_NEEDS_DECISION &&
+              quit.mass_storage_unit == LIBSPECTRUM_IDE_MASTER );
+      assert( fuse_host_answer_quit( quit.id, FUSE_MEDIA_DECISION_SAVE, NULL,
+                                     &quit ) ==
+              FUSE_HOST_OPERATION_NEEDS_DECISION );
+      saved = memory_find( "media/drive.hdf" );
+      assert( saved->data[128] == 0x5a && saved->data[129] == 0xa5 );
+      assert( quit.mass_storage_unit == LIBSPECTRUM_IDE_SLAVE );
+      assert( fuse_host_answer_quit( quit.id, FUSE_MEDIA_DECISION_CANCEL,
+                                     NULL, &quit ) ==
+              FUSE_HOST_OPERATION_CANCELLED );
+      /* Disabling the interface keeps the dirty backing observable but
+         refuses explicit media operations; quit still surfaces it and
+         Save still commits. */
+      settings_current.nemoide_active = 0;
+      periph_update();
+      assert( fuse_host_copy_mass_storage_info( PERIPH_TYPE_NEMOIDE,
+                                                LIBSPECTRUM_IDE_SLAVE,
+                                                &info ) == OK );
+      assert( !info->active && info->backing_name );
+      fuse_mass_storage_info_free( info );
+      assert( fuse_host_eject_mass_storage( PERIPH_TYPE_NEMOIDE,
+                                            LIBSPECTRUM_IDE_SLAVE,
+                                            &id ) == ERROR );
+      assert( fuse_host_commit_mass_storage( PERIPH_TYPE_NEMOIDE,
+                                             LIBSPECTRUM_IDE_SLAVE ) == ERROR );
+      assert( fuse_host_request_quit( &quit ) ==
+              FUSE_HOST_OPERATION_NEEDS_DECISION &&
+              quit.mass_storage_controller == PERIPH_TYPE_NEMOIDE &&
+              quit.mass_storage_unit == LIBSPECTRUM_IDE_SLAVE );
+      assert( fuse_host_answer_quit( quit.id, FUSE_MEDIA_DECISION_SAVE, NULL,
+                                     &quit ) ==
+              FUSE_HOST_OPERATION_READY_TO_SHUT_DOWN );
+      saved = memory_find( "media/card.hdf" );
+      assert( saved->data[128] == 0x3c && saved->data[129] == 0xc3 );
+      fuse_exiting = 0;
+      /* Machine selection with dirty media attached retains the backing
+         and the dirty state; switching back restores explicit access. */
+      settings_current.nemoide_active = 1;
+      assert( fuse_host_select_machine( "scorpion" ) == OK );
+      periph_update();
+      assert( fuse_host_insert_mass_storage( PERIPH_TYPE_NEMOIDE,
+                                             LIBSPECTRUM_IDE_MASTER,
+                                             "media/drive.hdf", &id ) == OK );
+      dirty_nemoide( LIBSPECTRUM_IDE_MASTER, 0x69, 0x96 );
+      assert( fuse_host_select_machine( "48" ) == OK );
+      periph_update();
+      assert( fuse_host_copy_mass_storage_info( PERIPH_TYPE_NEMOIDE,
+                                                LIBSPECTRUM_IDE_MASTER,
+                                                &info ) == OK );
+      assert( !info->active && info->backing_name );
+      fuse_mass_storage_info_free( info );
+      assert( fuse_host_request_quit( &quit ) ==
+              FUSE_HOST_OPERATION_NEEDS_DECISION &&
+              quit.mass_storage_controller == PERIPH_TYPE_NEMOIDE &&
+              quit.mass_storage_unit == LIBSPECTRUM_IDE_MASTER );
+      assert( fuse_host_answer_quit( quit.id, FUSE_MEDIA_DECISION_CANCEL,
+                                     NULL, &quit ) ==
+              FUSE_HOST_OPERATION_CANCELLED );
+      assert( fuse_host_select_machine( "scorpion" ) == OK );
+      periph_update();
+      assert( fuse_host_eject_mass_storage( PERIPH_TYPE_NEMOIDE,
+                                            LIBSPECTRUM_IDE_MASTER,
+                                            &id ) ==
+              FUSE_HOST_OPERATION_NEEDS_DECISION );
+      assert( fuse_host_answer_mass_storage_eject( id,
+                                                   FUSE_MEDIA_DECISION_DISCARD )
+              == OK );
+      saved = memory_find( "media/drive.hdf" );
+      assert( saved->data[128] == 0x5a && saved->data[129] == 0xa5 );
+      /* A failing write during an explicit commit is not reported (legacy
+         reporting) and the sector stays dirty until a commit lands. */
+      assert( fuse_host_insert_mass_storage( PERIPH_TYPE_NEMOIDE,
+                                             LIBSPECTRUM_IDE_MASTER,
+                                             "media/drive.hdf", &id ) == OK );
+      dirty_nemoide( LIBSPECTRUM_IDE_MASTER, 0x69, 0x96 );
+      filesystem.fail_write = 1;
+      assert( fuse_host_commit_mass_storage( PERIPH_TYPE_NEMOIDE,
+                                             LIBSPECTRUM_IDE_MASTER ) == OK );
+      filesystem.fail_write = 0;
+      saved = memory_find( "media/drive.hdf" );
+      assert( saved->data[129] == 0xa5 );
+      assert( fuse_host_commit_mass_storage( PERIPH_TYPE_NEMOIDE,
+                                             LIBSPECTRUM_IDE_MASTER ) == OK );
+      saved = memory_find( "media/drive.hdf" );
+      assert( saved->data[128] == 0x69 && saved->data[129] == 0x96 );
+      assert( fuse_host_eject_mass_storage( PERIPH_TYPE_NEMOIDE,
+                                            LIBSPECTRUM_IDE_MASTER,
+                                            &id ) == OK && !id );
+      settings_current.nemoide_active = 0;
+      periph_update();
+      assert( fuse_host_select_machine( "48" ) == OK );
     }
     assert( filesystem.opens == filesystem.closes );
   }

@@ -32,6 +32,8 @@ test_storage( void )
   fuse_start_files files = { 0 };
   char positional[] = "positional.hdf";
   char **setting_paths[] = {
+    &settings_current.nemoide_master_file,
+    &settings_current.nemoide_slave_file,
     &settings_current.simpleide_master_file,
     &settings_current.simpleide_slave_file,
     &settings_current.zxatasp_master_file,
@@ -43,6 +45,7 @@ test_storage( void )
     &settings_current.zxmmc_file
   };
   char **paths[] = {
+    &files.nemoide_master, &files.nemoide_slave,
     &files.simpleide_master, &files.simpleide_slave,
     &files.zxatasp_master, &files.zxatasp_slave, &files.zxcf,
     &files.divide_master, &files.divide_slave, &files.divmmc, &files.zxmmc

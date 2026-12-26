@@ -60,7 +60,6 @@
 /* A 16KB memory chunk accessible by the Z80 when /ROMCS is low */
 memory_page beta_memory_map_romcs[MEMORY_PAGES_IN_16K];
 static int beta_memory_source;
-static memory_rom_bank beta_snapshot_rom;
 
 int beta_available = 0;
 int beta_active = 0;
@@ -217,9 +216,7 @@ beta_reset( int hard_reset GCC_UNUSED )
   wd_fdc_master_reset( beta_fdc );
 
   if( !beta_builtin ) {
-    if( beta_snapshot_rom.data ) {
-      memory_rom_bank_map( &beta_snapshot_rom, beta_memory_map_romcs, 0 );
-    } else if( machine_load_rom_bank( beta_memory_map_romcs, 0,
+    if( machine_load_rom_bank( beta_memory_map_romcs, 0,
 			       settings_current.rom_beta128,
 			       settings_default.rom_beta128, ROM_SIZE ) ) {
       beta_active = 0;
@@ -269,7 +266,6 @@ static void
 beta_end( void )
 {
   beta_available = 0;
-  memory_rom_bank_clear( &beta_snapshot_rom );
   libspectrum_free( beta_fdc );
 }
 
@@ -436,17 +432,35 @@ beta_enabled_snapshot( libspectrum_snap *snap )
     settings_current.beta128 = libspectrum_snap_beta_active( snap );
 }
 
+/* Built-in TR-DOS ROMs are loaded during machine reset, before the peripheral
+   snapshot callbacks run. Register their embedded bytes before consulting files. */
+int
+beta_load_builtin_rom( const char *filename, const char *fallback,
+                       libspectrum_snap *snap )
+{
+  /* The built-in interface is present even if no controller state was saved. */
+  if( snap && libspectrum_snap_beta_custom_rom( snap ) &&
+      libspectrum_snap_beta_rom( snap, 0 ) ) {
+    if( machine_load_rom_bank_from_snapshot( beta_memory_map_romcs, 0,
+          libspectrum_snap_beta_rom( snap, 0 ), ROM_SIZE, 1 ) ) return 1;
+  }
+
+  return machine_load_rom_bank( beta_memory_map_romcs, 0, filename, fallback,
+                                ROM_SIZE );
+}
+
 static void
 beta_snapshot_roms( libspectrum_snap *snap )
 {
-  /* Do not carry a custom ROM over from a previous snapshot. */
-  memory_rom_bank_clear( &beta_snapshot_rom );
+  /* Built-in ROMs were registered during machine reset. External Beta ROMs
+     use the same registry, which owns the bytes and clears overrides on hard
+     reset or machine selection while preserving them across soft reset. */
+  if( beta_builtin || !libspectrum_snap_beta_active( snap ) ) return;
 
-  if( libspectrum_snap_beta_active( snap ) &&
-      libspectrum_snap_beta_custom_rom( snap ) &&
-      libspectrum_snap_beta_rom( snap, 0 ) )
-    memory_rom_bank_set( &beta_snapshot_rom,
-                         libspectrum_snap_beta_rom( snap, 0 ), ROM_SIZE, 1 );
+  if( libspectrum_snap_beta_custom_rom( snap ) &&
+      libspectrum_snap_beta_rom( snap, 0 ) &&
+      machine_load_rom_bank_from_snapshot( beta_memory_map_romcs, 0,
+        libspectrum_snap_beta_rom( snap, 0 ), ROM_SIZE, 1 ) ) return;
 }
 
 static void
@@ -489,7 +503,9 @@ beta_to_snapshot( libspectrum_snap *snap )
   int drive_count = 0;
   int i;
 
-  if( !periph_is_active( PERIPH_TYPE_BETA128 ) ) return;
+  if( !( periph_is_active( PERIPH_TYPE_BETA128 ) ||
+         periph_is_active( PERIPH_TYPE_BETA128_PENTAGON ) ||
+         periph_is_active( PERIPH_TYPE_BETA128_PENTAGON_LATE ) ) ) return;
 
   libspectrum_snap_set_beta_active( snap, 1 );
 
@@ -501,8 +517,7 @@ beta_to_snapshot( libspectrum_snap *snap )
 
   libspectrum_snap_set_beta_rom( snap, 0, buffer );
 
-  if( beta_memory_map_romcs[0].save_to_snapshot )
-    libspectrum_snap_set_beta_custom_rom( snap, 1 );
+  libspectrum_snap_set_beta_custom_rom( snap, 1 );
 
   drive_count++; /* Drive A is not removable */
   if( option_enumerate_diskoptions_drive_beta128b_type() > 0 ) drive_count++;
@@ -583,6 +598,30 @@ beta_unittest( void )
   if( machine_reset( 0 ) || !beta_memory_map_romcs[ 0 ].page ||
       beta_memory_map_romcs[ 0 ].page[ 0 ] != 0xa5 ) {
     fprintf( stderr, "Beta 128 snapshot ROM was not preserved by soft reset\n" );
+    r++;
+  }
+
+  if( machine_reset( 1 ) || !beta_memory_map_romcs[0].page ||
+      beta_memory_map_romcs[0].page[0] != 0 ||
+      beta_memory_map_romcs[MEMORY_PAGES_IN_16K - 1].page[
+        MEMORY_PAGE_SIZE - 1] != 0 ) {
+    fprintf( stderr, "Beta 128 hard reset retained snapshot ROM\n" );
+    r++;
+  }
+
+  /* Reload the embedded ROM, then change machines without another snapshot.
+     The replacement machine must consult the configured zero-filled file. */
+  if( snapshot_copy_from( snap ) ||
+      beta_memory_map_romcs[0].page[0] != 0xa5 ||
+      machine_select( LIBSPECTRUM_MACHINE_128 ) ||
+      machine_current->machine != LIBSPECTRUM_MACHINE_128 ||
+      !beta_available || beta_memory_map_romcs[0].page[0] != 0 ) {
+    fprintf( stderr, "Beta 128 machine change retained snapshot ROM\n" );
+    r++;
+  }
+  if( machine_select( libspectrum_snap_machine( snap ) ) ||
+      !beta_available || beta_memory_map_romcs[0].page[0] != 0 ) {
+    fprintf( stderr, "Beta 128 ROM not restored after returning to machine\n" );
     r++;
   }
 

@@ -286,3 +286,12 @@ machines_periph_pentagon( void )
      (original) Pentagon and the Scorpion/Pentagon 1024 */
   periph_set_present( PERIPH_TYPE_KEMPSTON, PERIPH_PRESENT_NEVER );
 }
+
+/* Add-on cards for machines with a ZX-BUS (Scorpion, Pentagon 1024, ...);
+   called from the reset of those machines only, as the bus and its port
+   claim behaviour do not exist elsewhere */
+void
+machines_periph_zxbus( void )
+{
+  periph_set_present( PERIPH_TYPE_NEMOIDE, PERIPH_PRESENT_OPTIONAL );
+}

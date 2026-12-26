@@ -121,6 +121,16 @@ spec128_common_reset( int contention )
   return 0;
 }
 
+/* Prepare only a clocked, selected BANK response. The ordinary state setter
+   remains usable immediately by snapshot/trap/debugger paths. */
+void
+spec128_memoryport_prepare_write( libspectrum_byte b )
+{
+  int screen = ( b & 0x08 ) ? 7 : 5;
+  if( !machine_current->ram.locked && screen != memory_current_screen )
+    display_capture_128_bank( screen );
+}
+
 void
 spec128_memoryport_write( libspectrum_word port GCC_UNUSED,
 			  libspectrum_byte b )

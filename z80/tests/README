@@ -77,3 +77,14 @@ dd00.in, ddfd00.in: test timings of "extended NOP" opcodes DD 00 and
 		    next opcode executes at the right time (bug fixed
 		    on 20060722).
 
+halt_bus_*: repeated HALT M1s read the address after the HALT opcode,
+            including 16-bit wrap, and ignore the data (even a DD/ED prefix).
+            DD/FD-prefixed entry is covered too. The expected bus events are
+            normal four-T M1s; Fuse's existing parked HALT PC representation
+            remains unchanged. These expectations follow the Zilog HALT-exit
+            and M1 contracts, corroborated by an independent reference Z80
+            implementation probe (not included in this tree). They are not generated
+            from Fuse output. Contended boundary timing, IRQ/NMI return,
+            snapshot PC and Interface 1 M1 decoding are separately exercised
+            by unittests/z80_halt.c.
+

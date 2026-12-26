@@ -135,4 +135,17 @@ int display_getpixel( int x, int y );
 
 void display_update_critical( int x, int y );
 
+/* Frame-local ULA fetch bytes, never screen RAM. Coordinates are active-screen
+   chunks (0..31,0..191). A duplicate latches the preceding even chunk after
+   committing its fetch, including any existing override. Reset drops in-flight
+   fetches and rebases the critical cursor when the machine clock is replaced. */
+void display_snow_set_chunk( int x, int y, libspectrum_byte data,
+                             libspectrum_byte attr );
+int display_snow_get_chunk( int x, int y, libspectrum_byte *data,
+                            libspectrum_byte *attr );
+void display_snow_commit_first( int x, int y );
+/* Classic clocked bank edge only; caller supplies the next video page. */
+void display_capture_128_bank( int new_screen );
+void display_snow_reset( void );
+
 #endif			/* #ifndef FUSE_DISPLAY_H */

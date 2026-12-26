@@ -39,6 +39,8 @@ fuse_init_result fuse_host_prepare_settings(
 fuse_host_operation_result fuse_host_copy_settings( settings_info **copy );
 void fuse_host_free_settings( settings_info *copy );
 /* NEEDS_RESET leaves settings unchanged. Resubmit with allow_reset = 1.
+   Changing late_timings requires a hard reset to rebuild ULA line times and
+   contention tables, including when combined with a machine change.
    Changed printer filenames finalize/close the old output and open the new one;
    NULL disables, empty paths are invalid. Unchanged paths do not reopen.
    Text appends; graphics appends to compatible Fuse PBM, otherwise overwrites.

@@ -48,7 +48,11 @@ check_file_open( const char *mode )
     assert( tape_present() && !phantom_typist_is_active() );
     /* No execution/retry after destructive failure; caller will shut down. */
   } else if( !strcmp( mode, "open-snapshot" ) || !strcmp( mode, "open-fallback" ) ) {
-    if( !strcmp( mode, "open-fallback" ) ) assert( fuse_host_select_machine( "128" ) == OK );
+    if( !strcmp( mode, "open-fallback" ) ) {
+      assert( fuse_host_select_machine( "128" ) == OK );
+      /* Custom official ROMs must still bypass the failing provider. */
+      memory_map_rom[MEMORY_PAGES_IN_16K].save_to_snapshot = 1;
+    }
     settings_current.late_timings = 1; z80.pc.w = 0x8123;
     assert( !snapshot_write( "open.szx" ) );
     if( !strcmp( mode, "open-fallback" ) ) {
@@ -61,7 +65,26 @@ check_file_open( const char *mode )
     assert( !request.id && request.question == FUSE_OPEN_NO_QUESTION );
     assert( z80.pc.w == 0x8123 && settings_current.late_timings == 1 );
     if( !strcmp( mode, "open-fallback" ) ) {
-      assert( machine_current->machine == LIBSPECTRUM_MACHINE_48 && provider.rejected == 1 );
+      libspectrum_snap *snap = libspectrum_snap_alloc();
+      libspectrum_byte *buffer = NULL;
+      size_t length = 0;
+      int flags = 0;
+
+      /* Embedded ROMs bypass the failing provider and retain the model. */
+      assert( machine_current->machine == LIBSPECTRUM_MACHINE_128 &&
+              provider.rejected == 0 );
+      assert( !snapshot_copy_to( snap ) );
+      /* Retain coverage of older snapshots without embedded ROMs. */
+      libspectrum_snap_set_custom_rom( snap, 0 );
+      assert( !libspectrum_snap_write( &buffer, &length, &flags, snap,
+                                      LIBSPECTRUM_ID_SNAPSHOT_SZX, NULL, 0 ) );
+      assert( !utils_write_file( "open.szx", buffer, length ) );
+      libspectrum_free( buffer );
+      libspectrum_snap_free( snap );
+      assert( fuse_host_select_machine( "48" ) == OK );
+      assert( fuse_host_open_file( "open.szx", &request ) == OK );
+      assert( machine_current->machine == LIBSPECTRUM_MACHINE_48 &&
+              provider.rejected == 1 );
       assert( fuse_host_keyboard_event( INPUT_KEY_space, 0 ) == OK );
     }
     for( i = 0; i < KEYBOARD_HALFROWS; i++ ) assert( keyboard_return_values[i] == 0xff );

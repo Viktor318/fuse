@@ -32,6 +32,7 @@
 #include "debugger/debugger.h"
 #include "event.h"
 #include "fuse.h"
+#include "machines/spec128.h"
 #include "periph.h"
 #include "peripherals/if1.h"
 #include "peripherals/disk/disciple.h"
@@ -61,6 +62,8 @@ static GHashTable *peripherals = NULL;
 typedef struct periph_port_private_t {
   /* The peripheral this came from */
   periph_type type;
+  /* The expansion bus this response came in on */
+  periph_bus bus;
   /* The port response */
   periph_port_t port;
 } periph_port_private_t;
@@ -72,18 +75,38 @@ static GSList *ports = NULL;
 static const char * const page_event_string = "page",
   * const unpage_event_string = "unpage";
 
+/* Does the currently selected machine have a ZX-BUS? */
+static int
+zxbus_present( void )
+{
+  return machine_current &&
+    ( machine_current->capabilities &
+      LIBSPECTRUM_MACHINE_CAPABILITY_ZXBUS ) != 0;
+}
+
 /* Place one port response in the list of currently active ones */
 static void
-port_register( periph_type type, const periph_port_t *port )
+port_register( periph_type type, const periph_port_t *port, periph_bus bus )
 {
   periph_port_private_t *private;
 
   private = libspectrum_new( periph_port_private_t, 1 );
 
   private->type = type;
+  private->bus = bus;
   private->port = *port;
 
-  ports = g_slist_append( ports, private );
+  /* On machines with a ZX-BUS the IORQ daisy is routed through the bus,
+     so a card's response must be considered before the motherboard's own
+     devices; see read_peripheral() and write_peripheral() for the claim
+     handling. Elsewhere, and for non-ZX-BUS peripherals, registration
+     order is preserved. Slot order between several ZX-BUS devices is not
+     modelled yet: with more than one card, the last one activated claims
+     first. */
+  if( bus == PERIPH_BUS_ZXBUS && zxbus_present() )
+    ports = g_slist_prepend( ports, private );
+  else
+    ports = g_slist_append( ports, private );
 }
 
 /* Register a peripheral with the system */
@@ -135,7 +158,7 @@ periph_activate_type( periph_type type, int active )
     if( private->periph->activate )
       private->periph->activate();
     for( ptr = private->periph->ports; ptr && ptr->mask != 0; ptr++ )
-      port_register( type, ptr );
+      port_register( type, ptr, private->periph->bus );
   } else {
     GSList *found;
     while( ( found = g_slist_find_custom( ports, GINT_TO_POINTER( type ), find_by_type ) ) != NULL )
@@ -298,26 +321,43 @@ struct peripheral_data_t {
 
   libspectrum_byte attached;
   libspectrum_byte value;
+
+  /* Set once a ZX-BUS device has claimed the transfer; later responses
+     are suppressed as the real daisy chain would. */
+  int stop;
+
+  /* Only clocked classic-128 transfers delay the single bank-register
+     response. Keep this on the transfer's stack, not in machine state. */
+  int defer_bank;
+  periph_port_write_function deferred_write;
 };
+
+static periph_port_write_function
+writeport_response( libspectrum_word port, libspectrum_byte b, int defer_bank );
 
 /* Read a byte from a port, taking the appropriate time */
 libspectrum_byte
 readport( libspectrum_word port )
 {
   libspectrum_byte b;
+  periph_port_write_function deferred = NULL;
 
   ula_contend_port_early( port );
   ula_contend_port_late( port );
   b = readport_internal( port );
 
-  /* Very ugly to put this here, but unless anything else needs this
-     "writeback" mechanism, no point producing a general framework */
+  /* Keep the classic read-writeback mechanism local. Preserve its input
+     sample and other responses; only the bank latch waits for completion. */
   if( ( port & 0x8002 ) == 0 &&
       ( machine_current->machine == LIBSPECTRUM_MACHINE_128   ||
 	machine_current->machine == LIBSPECTRUM_MACHINE_PLUS2    ) )
-    writeport_internal( 0x7ffd, b );
+    deferred = writeport_response( 0x7ffd, b, 1 );
 
   tstates++;
+  if( deferred ) {
+    spec128_memoryport_prepare_write( b );
+    deferred( 0x7ffd, b );
+  }
 
   return b;
 }
@@ -332,12 +372,14 @@ read_peripheral( gpointer data, gpointer user_data )
 
   periph_port_t *port = &( private->port );
 
-  if( port->read &&
+  if( port->read && !callback_info->stop &&
       ( ( callback_info->port & port->mask ) == port->value ) ) {
     last_attached = callback_info->attached;
     callback_info->value &= (   port->read( callback_info->port,
 					    &( callback_info->attached ) )
 			      | last_attached );
+    if( private->bus == PERIPH_BUS_ZXBUS && zxbus_present() )
+      callback_info->stop = 1;
   }
 }
 
@@ -378,6 +420,7 @@ readport_internal( libspectrum_word port )
   callback_info.port = port;
   callback_info.attached = 0x00;
   callback_info.value = 0xff;
+  callback_info.stop = 0;
 
   g_slist_foreach( ports, read_peripheral, &callback_info );
 
@@ -407,9 +450,15 @@ periph_merge_floating_bus( libspectrum_byte value, libspectrum_byte attached,
 void
 writeport( libspectrum_word port, libspectrum_byte b )
 {
+  periph_port_write_function deferred;
+
   ula_contend_port_early( port );
-  writeport_internal( port, b );
+  deferred = writeport_response( port, b, 1 );
   ula_contend_port_late( port ); tstates++;
+  if( deferred ) {
+    spec128_memoryport_prepare_write( b );
+    deferred( port, b );
+  }
 }
 
 /* Write a byte to a specific port response */
@@ -421,14 +470,32 @@ write_peripheral( gpointer data, gpointer user_data )
 
   periph_port_t *port = &( private->port );
   
-  if( port->write &&
-      ( ( callback_info->port & port->mask ) == port->value ) )
-    port->write( callback_info->port, callback_info->value );
+  if( port->write && !callback_info->stop &&
+      ( ( callback_info->port & port->mask ) == port->value ) ) {
+    /* IC31 samples the trailing BANK edge on the original 128/+2.
+       Queue only a response which actually won dispatch, not a second
+       decode of the address. Other devices on an alias retain their phase. */
+    if( callback_info->defer_bank && private->type == PERIPH_TYPE_128_MEMORY &&
+        ( machine_current->machine == LIBSPECTRUM_MACHINE_128 ||
+          machine_current->machine == LIBSPECTRUM_MACHINE_PLUS2 ) )
+      callback_info->deferred_write = port->write;
+    else
+      port->write( callback_info->port, callback_info->value );
+    if( private->bus == PERIPH_BUS_ZXBUS && zxbus_present() )
+      callback_info->stop = 1;
+  }
 }
 
 /* Write a byte to a port, taking no time */
 void
 writeport_internal( libspectrum_word port, libspectrum_byte b )
+{
+  /* Host/debugger/trap writes have no clocked BANK edge to defer. */
+  (void)writeport_response( port, b, 0 );
+}
+
+static periph_port_write_function
+writeport_response( libspectrum_word port, libspectrum_byte b, int defer_bank )
 {
   struct peripheral_data_t callback_info;
 
@@ -438,8 +505,12 @@ writeport_internal( libspectrum_word port, libspectrum_byte b )
 
   callback_info.port = port;
   callback_info.value = b;
-  
+  callback_info.stop = 0;
+  callback_info.defer_bank = defer_bank;
+  callback_info.deferred_write = NULL;
+
   g_slist_foreach( ports, write_peripheral, &callback_info );
+  return callback_info.deferred_write;
 }
 
 /*
@@ -465,8 +536,9 @@ update_cartridge_menu( void )
 static void
 update_ide_menu( void )
 {
-  int ide, simpleide, zxatasp, zxcf, divide, divmmc, zxmmc;
+  int ide, nemoide, simpleide, zxatasp, zxcf, divide, divmmc, zxmmc;
 
+  nemoide = settings_current.nemoide_active;
   simpleide = settings_current.simpleide_active;
   zxatasp = settings_current.zxatasp_active;
   zxcf = settings_current.zxcf_active;
@@ -474,9 +546,10 @@ update_ide_menu( void )
   divmmc = settings_current.divmmc_enabled;
   zxmmc = settings_current.zxmmc_enabled;
 
-  ide = simpleide || zxatasp || zxcf || divide || divmmc || zxmmc;
+  ide = nemoide || simpleide || zxatasp || zxcf || divide || divmmc || zxmmc;
 
   ui_menu_activate( UI_MENU_ITEM_MEDIA_IDE, ide );
+  ui_menu_activate( UI_MENU_ITEM_MEDIA_IDE_NEMO, nemoide );
   ui_menu_activate( UI_MENU_ITEM_MEDIA_IDE_SIMPLE8BIT, simpleide );
   ui_menu_activate( UI_MENU_ITEM_MEDIA_IDE_ZXATASP, zxatasp );
   ui_menu_activate( UI_MENU_ITEM_MEDIA_IDE_ZXCF, zxcf );

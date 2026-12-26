@@ -107,6 +107,9 @@ fuse_host_operation_result fuse_host_play_rzx( const char *filename,
    legacy Fuse. The existing stop-after-RZX preference still applies. */
 fuse_host_operation_result fuse_host_record_movie_from_rzx(
   const char *filename, const char *movie_target, fuse_open_request *request );
+/* An embedded founding snapshot includes current tape contents regardless of
+   snapshot_include_tape. Tape export failure prevents recording from starting;
+   transport/dirty state is unchanged. Later checkpoints contain no tape image. */
 fuse_host_operation_result fuse_host_start_rzx_recording( const char *filename,
                                                           int embed_snapshot );
 /* Snapshot-based starts may return a snapshot question. Recording begins
@@ -145,7 +148,9 @@ void fuse_rzx_rollback_list_free( fuse_rzx_rollback_list *list );
 fuse_host_operation_result fuse_host_select_rzx_rollback_point(
   uint64_t generation, size_t ordinal, fuse_open_request *request );
 
-/* Roll back to the latest snapshot without first copying a list. */
+/* Roll back to the latest snapshot without first copying a list. Ordinary
+   checkpoints retain current media; selecting the founding snapshot may return
+   a tape replacement question. Rollback does not generally rewind media. */
 fuse_host_operation_result fuse_host_rollback_rzx( fuse_open_request *request );
 fuse_host_operation_result fuse_host_insert_rzx_snapshot( void );
 fuse_host_operation_result fuse_host_stop_rzx( void );

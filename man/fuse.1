@@ -2363,6 +2363,19 @@ it or cancel. A tape export error does not silently omit the tape.
 .RS
 Start recording input to an RZX file, initialised from the current
 emulation state. You will be prompted for a filename to use.
+.PP
+The embedded initial snapshot includes the mounted tape's current contents
+and block position, independently of
+.IR "Include tape in snapshots" .
+The tape is not stopped or marked as saved separately. In-progress operations
+which cannot be preserved cause an information-loss warning. If tape export
+fails, recording does not start rather than silently omitting the tape.
+.PP
+Later manual, automatic and final snapshots do not contain additional tape
+images. These checkpoints retain the current tape when restored; they do not
+rewind its contents or position. Rollback after media changes may therefore
+not reproduce the original state. Rolling back to the initial snapshot uses
+the usual embedded-tape replacement choices.
 .RE
 .PP
 .I "File, Recording, Record from snapshot..."

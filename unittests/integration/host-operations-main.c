@@ -816,6 +816,8 @@ host_operations_test( int argc, char **argv )
     assert( resets > 1 );
   } else if( !strcmp( argv[1], "record-rzx-restore" ) ) {
     check_rzx_recording_restore();
+  } else if( !strcmp( argv[1], "record-rzx-media" ) ) {
+    check_rzx_media();
   } else if( !strcmp( argv[1], "record-rzx" ) ) {
     check_rzx_recording_operations();
   } else if( !strcmp( argv[1], "rzx-joystick-fixture" ) ) {

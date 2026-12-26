@@ -604,11 +604,22 @@ null host checks idle, recording and playback state, rejects an outdated
 rollback generation, selects a versioned point, continues the saved recording
 and reopens the finalised result.
 
+When an initial snapshot is embedded, it includes the current tape contents and
+block position independently of `snapshot_include_tape`. Capture does not clear
+unsaved changes or stop the tape. Unrepresentable in-progress state produces
+information-loss diagnostics. If tape export fails, recording does not start;
+media is never silently omitted. Choosing no initial snapshot skips this capture.
+Manual, automatic and final checkpoints remain media-free even when ordinary
+snapshot tape inclusion is enabled. Finalisation retains the founding image.
+
 `fuse_host_record_rzx_from_snapshot()` starts from a chosen snapshot;
 `fuse_host_continue_rzx_recording()` restores the final snapshot of a chosen
-recording and writes back to that path on Stop. Both can return joystick
-questions through the same reply API as File Open. Fuse stages the decoded
+recording and writes back to that path on Stop. Both can return snapshot
+questions through the same reply APIs as File Open. Fuse stages the decoded
 input until the choices are resolved; recording starts only after restore.
+Starting a new recording from a snapshot captures the tape actually mounted
+after those choices. Continuing a recording retains its existing founding image
+rather than capturing another copy from the current deck.
 
 `fuse_host_copy_rzx_state(&state)` fills a caller-owned `fuse_rzx_state` with
 `FUSE_RZX_IDLE`, `FUSE_RZX_PLAYBACK` or `FUSE_RZX_RECORDING`. No disposal is
@@ -629,9 +640,14 @@ back to the latest snapshot without enumerating points. For a picker, call
 each snapshot. Pass the zero-based ordinal, not the frame number, to
 `fuse_host_select_rzx_rollback_point(list->generation, i, &request)`.
 The chosen snapshot must match the current machine. Rollback truncates the
-recording before restoring and can park for joystick mapping. Declining a
-mapping does not cancel rollback. Recording resumes after restore; a failed
-restore does not undo the truncation.
+recording before restoring and can park for snapshot decisions. Declining a
+joystick mapping does not cancel rollback. Recording resumes after restore; a
+failed or cancelled restore does not undo the truncation.
+
+Ordinary checkpoints retain current tape contents and position, including any
+changes since the checkpoint. They cannot guarantee deterministic rollback after
+media operations. Selecting the founding snapshot restores its embedded tape
+through the normal dirty-media choices; KEEP retains the current medium instead.
 
 The owned `fuse_rzx_rollback_list` contains `count` and `frames` (zero and NULL
 when empty). Free the entire list with `fuse_rzx_rollback_list_free(list)`,

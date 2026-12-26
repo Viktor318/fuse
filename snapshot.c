@@ -495,18 +495,9 @@ fuse_host_answer_snapshot_tape( fuse_media_decision_id id,
   return result;
 }
 
-static int
-snapshot_write_captured( const char *filename, libspectrum_snap *snap,
-                         libspectrum_id_t format, int capture_flags )
+void
+snapshot_report_loss( int flags )
 {
-  libspectrum_byte *buffer = NULL;
-  size_t length = 0;
-  int flags = 0;
-  int error = libspectrum_snap_write( &buffer, &length, &flags, snap, format,
-                                      fuse_creator, 0 );
-  if( error ) { libspectrum_free( buffer ); return error; }
-  flags |= capture_flags;
-
   if( flags & LIBSPECTRUM_FLAG_SNAPSHOT_MAJOR_INFO_LOSS ) {
     ui_error(
       UI_ERROR_WARNING,
@@ -518,7 +509,19 @@ snapshot_write_captured( const char *filename, libspectrum_snap *snap,
       "Some information has been lost in conversion; the snapshot may not work"
     );
   }
+}
 
+static int
+snapshot_write_captured( const char *filename, libspectrum_snap *snap,
+                         libspectrum_id_t format, int capture_flags )
+{
+  libspectrum_byte *buffer = NULL;
+  size_t length = 0;
+  int flags = 0;
+  int error = libspectrum_snap_write( &buffer, &length, &flags, snap, format,
+                                      fuse_creator, 0 );
+  if( error ) { libspectrum_free( buffer ); return error; }
+  snapshot_report_loss( flags | capture_flags );
   error = utils_write_file( filename, buffer, length );
   libspectrum_free( buffer );
   return error;

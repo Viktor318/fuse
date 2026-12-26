@@ -751,6 +751,29 @@ disciple_unittest( void )
   disciple_page();
   if( !disciple_active ) { fprintf( stderr, "Pressed inhibit blocked bit 4=1\n" ); r++; }
 
+  /* Capture the ROM regardless of its custom flag. This is a snapshot-API
+     check; SZX does not currently serialize DISCiPLE state. */
+  {
+    libspectrum_snap *captured = libspectrum_snap_alloc();
+    int custom = disciple_memory_map_romcs_rom[0].save_to_snapshot;
+    size_t i;
+
+    disciple_memory_map_romcs_rom[0].save_to_snapshot = 0;
+    disciple_to_snapshot( captured );
+    if( !libspectrum_snap_disciple_custom_rom( captured ) ||
+        !libspectrum_snap_disciple_rom( captured, 0 ) ) {
+      r++;
+    } else {
+      for( i = 0; i < MEMORY_PAGES_IN_8K; i++ )
+        if( memcmp( libspectrum_snap_disciple_rom( captured, 0 ) +
+                      i * MEMORY_PAGE_SIZE,
+                    disciple_memory_map_romcs_rom[i].page, MEMORY_PAGE_SIZE ) )
+          r++;
+    }
+    disciple_memory_map_romcs_rom[0].save_to_snapshot = custom;
+    libspectrum_snap_free( captured );
+  }
+
   disciple_to_snapshot( snap );
   if( !libspectrum_snap_disciple_inhibit_button( snap ) ||
       !libspectrum_snap_disciple_paged( snap ) ) {

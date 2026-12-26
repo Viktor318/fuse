@@ -524,8 +524,7 @@ opus_to_snapshot( libspectrum_snap *snap )
 
   libspectrum_snap_set_opus_rom( snap, 0, buffer );
 
-  if( opus_memory_map_romcs_rom[0].save_to_snapshot )
-    libspectrum_snap_set_opus_custom_rom( snap, 1 );
+  libspectrum_snap_set_opus_custom_rom( snap, 1 );
 
   buffer = libspectrum_new( libspectrum_byte, OPUS_RAM_SIZE );
   memcpy( buffer, opus_ram, OPUS_RAM_SIZE );

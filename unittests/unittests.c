@@ -1506,6 +1506,285 @@ cleanup:
   return r;
 }
 
+/* Official Sinclair/Amstrad and Timex defaults may be omitted; all other
+   machines always embed. If any bank is custom, preserve the complete set.
+   Deliberately control only the flags, never compare against known ROM bytes. */
+static int
+snapshot_machine_rom_case( libspectrum_machine machine, int custom, int embed )
+{
+  libspectrum_snap *snap, *decoded;
+  libspectrum_byte *buffer = NULL;
+  size_t i, length = 0;
+  int flags = 0, banks, last_page = -1, r = 0;
+
+  if( machine_select( machine ) ) return 1;
+  for( i = 0; i < SPECTRUM_ROM_PAGES * MEMORY_PAGES_IN_16K; i++ ) {
+    memory_map_rom[i].save_to_snapshot = 0;
+    if( memory_map_rom[i].page ) last_page = i;
+  }
+  if( last_page < 0 ) return 1;
+  /* Only the last bank is marked custom: that must include earlier banks. */
+  memory_map_rom[last_page].save_to_snapshot = custom;
+
+  snap = libspectrum_snap_alloc();
+  decoded = libspectrum_snap_alloc();
+  if( snapshot_copy_to( snap ) ||
+      !!libspectrum_snap_custom_rom( snap ) != embed ||
+      libspectrum_snap_write( &buffer, &length, &flags, snap,
+                              LIBSPECTRUM_ID_SNAPSHOT_SZX, NULL, 0 ) ||
+      libspectrum_snap_read( decoded, buffer, length,
+                             LIBSPECTRUM_ID_SNAPSHOT_SZX, NULL ) ||
+      !!libspectrum_snap_custom_rom( decoded ) != embed ) {
+    fprintf( stderr, "ROM policy SZX round trip failed: machine=%d custom=%d\n",
+             (int)machine, custom );
+    r++;
+  } else if( !embed ) {
+    if( libspectrum_snap_custom_rom_pages( snap ) ||
+        libspectrum_snap_custom_rom_pages( decoded ) ) r++;
+    for( i = 0; i < SPECTRUM_ROM_PAGES; i++ )
+      if( libspectrum_snap_roms( snap, i ) ||
+          libspectrum_snap_roms( decoded, i ) ) r++;
+    if( snapshot_copy_from( decoded ) ||
+        machine_current->machine != machine ) r++;
+  } else {
+    banks = libspectrum_snap_custom_rom_pages( snap );
+    /* The SZX adapter combines Scorpion's separate Beta ROM into the
+       fourth wire bank; the native capture still has three home banks. */
+    if( !banks || libspectrum_snap_custom_rom_pages( decoded ) !=
+          (size_t)( machine == LIBSPECTRUM_MACHINE_SCORP ? 4 : banks ) ) r++;
+    for( i = 0; i < (size_t)banks; i++ ) {
+      size_t rom_length = libspectrum_snap_rom_length( snap, i );
+      if( rom_length != libspectrum_snap_rom_length( decoded, i ) ||
+          !libspectrum_snap_roms( decoded, i ) ||
+          memcmp( libspectrum_snap_roms( snap, i ),
+                  libspectrum_snap_roms( decoded, i ), rom_length ) ) r++;
+    }
+    /* Corrupt the loaded bytes, then restore from the serialized copy. */
+    memory_map_rom[ 0 ].page[ 0 ] ^= 0xff;
+    if( snapshot_copy_from( decoded ) ) r++;
+    for( i = 0; i < SPECTRUM_ROM_PAGES * MEMORY_PAGES_IN_16K; i++ ) {
+      memory_page *page = &memory_map_rom[ i ];
+      if( page->page &&
+          ( page->page_num >= banks ||
+            memcmp( page->page,
+                    libspectrum_snap_roms( decoded, page->page_num ) +
+                      page->offset, MEMORY_PAGE_SIZE ) ) ) r++;
+    }
+  }
+  libspectrum_free( buffer );
+  libspectrum_snap_free( decoded );
+  libspectrum_snap_free( snap );
+  return r;
+}
+
+static int
+snapshot_standard_roms_test( void )
+{
+  static const struct {
+    libspectrum_machine machine;
+    int always_embed;
+  } machines[] = {
+    { LIBSPECTRUM_MACHINE_PLUS3E, 1 }, { LIBSPECTRUM_MACHINE_48, 0 },
+    { LIBSPECTRUM_MACHINE_128, 0 }, { LIBSPECTRUM_MACHINE_PLUS2, 0 },
+    { LIBSPECTRUM_MACHINE_PLUS2A, 0 }, { LIBSPECTRUM_MACHINE_PLUS3, 0 },
+    { LIBSPECTRUM_MACHINE_16, 0 }, { LIBSPECTRUM_MACHINE_48_NTSC, 0 },
+    { LIBSPECTRUM_MACHINE_TC2048, 0 }, { LIBSPECTRUM_MACHINE_TC2068, 0 },
+    { LIBSPECTRUM_MACHINE_TS2068, 0 }, { LIBSPECTRUM_MACHINE_SE, 1 },
+    { LIBSPECTRUM_MACHINE_PENT, 1 }, { LIBSPECTRUM_MACHINE_SCORP, 1 },
+    { LIBSPECTRUM_MACHINE_PENT512, 1 }, { LIBSPECTRUM_MACHINE_PENT1024, 1 },
+  };
+  libspectrum_machine old_machine = machine_current->machine;
+  size_t m;
+  int custom, r = 0;
+
+  for( m = 0; m < ARRAY_SIZE( machines ); m++ )
+    for( custom = 0; custom <= 1; custom++ )
+      r += snapshot_machine_rom_case( machines[m].machine, custom,
+                                      custom || machines[m].always_embed );
+
+  if( machine_select( old_machine ) ) r++;
+  if( r ) fprintf( stderr, "snapshot_standard_roms_test failed (%d)\n", r );
+  return r;
+}
+
+/* Inspect the actual uncompressed ROM chunk, without using libspectrum's
+   reader as the oracle for sizes or bank order. */
+static int
+snapshot_clone_rom_chunk_check( const libspectrum_byte *buffer, size_t length,
+                                int model_id, int banks, size_t *beta_offset,
+                                size_t *beta_length )
+{
+  size_t pos = 8;
+  int found = 0;
+
+  if( length < 8 || memcmp( buffer, "ZXST", 4 ) || buffer[6] != model_id )
+    return 1;
+  while( length - pos >= 8 ) {
+    size_t size = (size_t)buffer[pos + 4] |
+                  (size_t)buffer[pos + 5] << 8 |
+                  (size_t)buffer[pos + 6] << 16 |
+                  (size_t)buffer[pos + 7] << 24;
+    const libspectrum_byte *data = buffer + pos + 8;
+    size_t i, rom_length = banks * 0x4000;
+
+    if( size > length - pos - 8 ) return 1;
+    if( !memcmp( buffer + pos, "B128", 4 ) ) {
+      *beta_offset = pos;
+      *beta_length = 8 + size;
+    }
+    if( !memcmp( buffer + pos, "ROM\0", 4 ) ) {
+      if( found++ || size != 6 + rom_length || data[0] || data[1] ||
+          data[2] != ( rom_length & 0xff ) ||
+          data[3] != ( ( rom_length >> 8 ) & 0xff ) ||
+          data[4] != ( ( rom_length >> 16 ) & 0xff ) || data[5] ) return 1;
+      for( i = 0; i < rom_length; i++ ) {
+        int expected = model_id == 10 && i >= 0xc000 ?
+                       0xb7 : 0x31 + i / 0x4000;
+        if( data[6 + i] != expected ) return 1;
+      }
+    }
+    pos += 8 + size;
+  }
+  return pos != length || found != 1;
+}
+
+/* Scorpion's four-bank image includes TR-DOS; the Pentagons keep it solely
+   in B128. Restore distinguishable bytes with all ROM filenames missing. */
+static int
+snapshot_clone_roms_without_files_test( void )
+{
+  static const libspectrum_machine machines[] = {
+    LIBSPECTRUM_MACHINE_PENT, LIBSPECTRUM_MACHINE_SCORP,
+    LIBSPECTRUM_MACHINE_PENT512, LIBSPECTRUM_MACHINE_PENT1024,
+  };
+  static const int model_ids[] = { 7, 10, 13, 14 };
+  static const int rom_banks[] = { 2, 4, 3, 3 };
+#define CLONE_ROM_OPTIONS( s ) \
+  &s.rom_pentagon_0, &s.rom_pentagon_1, &s.rom_pentagon_2, \
+  &s.rom_scorpion_0, &s.rom_scorpion_1, &s.rom_scorpion_2, \
+  &s.rom_scorpion_3, \
+  &s.rom_pentagon512_0, &s.rom_pentagon512_1, \
+  &s.rom_pentagon512_2, &s.rom_pentagon512_3, \
+  &s.rom_pentagon1024_0, &s.rom_pentagon1024_1, \
+  &s.rom_pentagon1024_2, &s.rom_pentagon1024_3
+  char **options[] = {
+    CLONE_ROM_OPTIONS( settings_current ),
+    CLONE_ROM_OPTIONS( settings_default ),
+  };
+#undef CLONE_ROM_OPTIONS
+  char *saved[ ARRAY_SIZE( options ) ];
+  static char fixture[] = "48.rom";
+  static char missing[] = "/nonexistent/clone-snapshot.rom";
+  libspectrum_machine old_machine = machine_current->machine;
+  size_t m, i;
+  int r = 0;
+
+  for( i = 0; i < ARRAY_SIZE( options ); i++ ) {
+    saved[i] = *options[i];
+    *options[i] = fixture;
+  }
+  for( m = 0; m < ARRAY_SIZE( machines ); m++ ) {
+    libspectrum_snap *snap, *decoded;
+    libspectrum_byte *buffer = NULL;
+    size_t length = 0, beta_offset = 0, beta_length = 0;
+    int flags = 0;
+
+    if( machine_select( machines[m] ) ) { r++; continue; }
+    for( i = 0; i < SPECTRUM_ROM_PAGES * MEMORY_PAGES_IN_16K; i++ ) {
+      memory_page *page = &memory_map_rom[i];
+      if( page->page ) memset( page->page, 0x31 + page->page_num,
+                              MEMORY_PAGE_SIZE );
+    }
+    for( i = 0; i < MEMORY_PAGES_IN_16K; i++ )
+      memset( beta_memory_map_romcs[i].page, 0xb7, MEMORY_PAGE_SIZE );
+    beta_unpage();
+    snap = libspectrum_snap_alloc();
+    decoded = libspectrum_snap_alloc();
+    if( snapshot_copy_to( snap ) ||
+        libspectrum_snap_custom_rom_pages( snap ) !=
+          (size_t)( machines[m] == LIBSPECTRUM_MACHINE_SCORP ? 3 : rom_banks[m] ) ||
+        !libspectrum_snap_beta_active( snap ) ||
+        !libspectrum_snap_beta_custom_rom( snap ) ||
+        !libspectrum_snap_beta_rom( snap, 0 ) ||
+        libspectrum_snap_write( &buffer, &length, &flags, snap,
+                                LIBSPECTRUM_ID_SNAPSHOT_SZX, NULL,
+                                LIBSPECTRUM_FLAG_SNAPSHOT_NO_COMPRESSION ) ||
+        snapshot_clone_rom_chunk_check( buffer, length, model_ids[m],
+                                        rom_banks[m], &beta_offset,
+                                        &beta_length ) || !beta_length ||
+        ( flags & LIBSPECTRUM_FLAG_SNAPSHOT_MAJOR_INFO_LOSS ) ||
+        libspectrum_snap_read( decoded, buffer, length,
+                               LIBSPECTRUM_ID_SNAPSHOT_SZX, NULL ) ) {
+      r++;
+    } else {
+      if( machine_select( LIBSPECTRUM_MACHINE_48 ) ) r++;
+      for( i = 0; i < ARRAY_SIZE( options ); i++ ) *options[i] = missing;
+      if( snapshot_copy_from( decoded ) ||
+          machine_current->machine != machines[m] || machine_reset( 0 ) ) {
+        r++;
+      } else {
+        for( i = 0; i < SPECTRUM_ROM_PAGES * MEMORY_PAGES_IN_16K; i++ ) {
+          memory_page *page = &memory_map_rom[i];
+          if( page->page &&
+              memcmp( page->page, libspectrum_snap_roms( decoded,
+                        page->page_num ) + page->offset, MEMORY_PAGE_SIZE ) )
+            r++;
+        }
+        for( i = 0; i < MEMORY_PAGES_IN_16K; i++ )
+          if( memcmp( beta_memory_map_romcs[i].page,
+                      libspectrum_snap_beta_rom( decoded, 0 ) +
+                        i * MEMORY_PAGE_SIZE, MEMORY_PAGE_SIZE ) ) r++;
+      }
+      if( machines[m] == LIBSPECTRUM_MACHINE_SCORP ) {
+        /* Remove the B128 wire block and let libspectrum translate the
+           machine image into its format-neutral Beta field for Fuse. */
+        memmove( buffer + beta_offset, buffer + beta_offset + beta_length,
+                 length - beta_offset - beta_length );
+        length -= beta_length;
+        libspectrum_snap_free( decoded );
+        decoded = libspectrum_snap_alloc();
+        if( libspectrum_snap_read( decoded, buffer, length,
+                                   LIBSPECTRUM_ID_SNAPSHOT_SZX, NULL ) ||
+            !libspectrum_snap_beta_custom_rom( decoded ) ||
+            snapshot_copy_from( decoded ) || machine_reset( 0 ) ) {
+          r++;
+        } else {
+          for( i = 0; i < MEMORY_PAGES_IN_16K; i++ )
+            if( memcmp( beta_memory_map_romcs[i].page,
+                        libspectrum_snap_roms( decoded, 3 ) +
+                          i * MEMORY_PAGE_SIZE, MEMORY_PAGE_SIZE ) ) r++;
+        }
+        /* If both blocks supply different bytes, the explicit device ROM
+           overrides the built-in ROM in the machine image. */
+        libspectrum_snap_set_beta_active( decoded, 1 );
+        libspectrum_snap_set_beta_custom_rom( decoded, 1 );
+        if( !libspectrum_snap_beta_rom( decoded, 0 ) ) {
+          libspectrum_snap_set_beta_rom( decoded, 0,
+            libspectrum_new( libspectrum_byte, 0x4000 ) );
+          r++;
+        }
+        memset( libspectrum_snap_beta_rom( decoded, 0 ), 0xc9, 0x4000 );
+        if( snapshot_copy_from( decoded ) || machine_reset( 0 ) ) {
+          r++;
+        } else {
+          for( i = 0; i < MEMORY_PAGES_IN_16K; i++ )
+            if( memcmp( beta_memory_map_romcs[i].page,
+                        libspectrum_snap_beta_rom( decoded, 0 ) +
+                          i * MEMORY_PAGE_SIZE, MEMORY_PAGE_SIZE ) ) r++;
+        }
+      }
+      for( i = 0; i < ARRAY_SIZE( options ); i++ ) *options[i] = fixture;
+    }
+    libspectrum_free( buffer );
+    libspectrum_snap_free( decoded );
+    libspectrum_snap_free( snap );
+  }
+  for( i = 0; i < ARRAY_SIZE( options ); i++ ) *options[i] = saved[i];
+  if( machine_select( old_machine ) ) r++;
+  if( r ) fprintf( stderr, "snapshot_clone_roms_without_files_test failed (%d)\n", r );
+  return r;
+}
+
 static int
 snapshot_custom_rom_is_replaced_by_soft_reset_test( void )
 {
@@ -1534,6 +1813,7 @@ snapshot_custom_rom_is_replaced_by_soft_reset_test( void )
     memset( rom, 0xa5, 0x4000 );
     libspectrum_snap_set_custom_rom( snap, 1 );
     libspectrum_snap_set_custom_rom_pages( snap, 1 );
+    libspectrum_free( libspectrum_snap_roms( snap, 0 ) );
     libspectrum_snap_set_roms( snap, 0, rom );
     libspectrum_snap_set_rom_length( snap, 0, 0x4000 );
 
@@ -1569,6 +1849,7 @@ snapshot_machine_rom_without_file_test( void )
   memset( rom, 0xa5, 0x4000 );
   libspectrum_snap_set_custom_rom( snap, 1 );
   libspectrum_snap_set_custom_rom_pages( snap, 1 );
+  libspectrum_free( libspectrum_snap_roms( snap, 0 ) );
   libspectrum_snap_set_roms( snap, 0, rom );
   libspectrum_snap_set_rom_length( snap, 0, 0x4000 );
 
@@ -5612,6 +5893,8 @@ unittests_run( void )
   r += snapshot_copy_from_releases_keyboard_test();
   r += snapshot_copy_from_releases_joystick_test();
   r += nemoide_snapshot_test();
+  r += snapshot_standard_roms_test();
+  r += snapshot_clone_roms_without_files_test();
   r += snapshot_custom_rom_is_replaced_by_soft_reset_test();
   r += snapshot_machine_rom_without_file_test();
   r += snapshot_missing_rom_file_uses_snapshot_rom_test();

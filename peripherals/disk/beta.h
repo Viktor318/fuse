@@ -43,6 +43,8 @@ extern libspectrum_word beta_pc_mask; /* Bits to mask in PC for enable check */
 extern libspectrum_word beta_pc_value; /* Value to compare masked PC against */
 
 void beta_register_startup( void );
+int beta_load_builtin_rom( const char *filename, const char *fallback,
+                           libspectrum_snap *snap );
 
 void beta_page( void );
 void beta_unpage( void );

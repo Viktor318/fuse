@@ -490,8 +490,7 @@ plusd_to_snapshot( libspectrum_snap *snap )
             plusd_memory_map_romcs_rom[ i ].page, MEMORY_PAGE_SIZE );
   libspectrum_snap_set_plusd_rom( snap, 0, buffer );
 
-  if( plusd_memory_map_romcs_rom[ 0 ].save_to_snapshot )
-    libspectrum_snap_set_plusd_custom_rom( snap, 1 );
+  libspectrum_snap_set_plusd_custom_rom( snap, 1 );
 
   buffer = libspectrum_new( libspectrum_byte, RAM_SIZE );
   memcpy( buffer, plusd_ram, RAM_SIZE );
@@ -598,6 +597,33 @@ plusd_unittest( void )
       plusd_memory_map_romcs_rom[ 0 ].page[ 0 ] != 0xa5 ) {
     fprintf( stderr, "+D snapshot ROM was not preserved by soft reset\n" );
     r++;
+  }
+
+  /* The ROM fixture is now mapped. Even paged out and marked non-custom,
+     a peripheral ROM must not use the official-machine default exemption. */
+  {
+    libspectrum_snap *captured = libspectrum_snap_alloc();
+    int custom = plusd_memory_map_romcs_rom[0].save_to_snapshot;
+    int capture_was_active = periph_is_active( PERIPH_TYPE_PLUSD );
+    size_t i;
+
+    if( !capture_was_active ) periph_activate_type( PERIPH_TYPE_PLUSD, 1 );
+    plusd_unpage();
+    plusd_memory_map_romcs_rom[0].save_to_snapshot = 0;
+    plusd_to_snapshot( captured );
+    if( !libspectrum_snap_plusd_custom_rom( captured ) ||
+        !libspectrum_snap_plusd_rom( captured, 0 ) ) {
+      r++;
+    } else {
+      for( i = 0; i < MEMORY_PAGES_IN_8K; i++ )
+        if( memcmp( libspectrum_snap_plusd_rom( captured, 0 ) +
+                      i * MEMORY_PAGE_SIZE,
+                    plusd_memory_map_romcs_rom[i].page, MEMORY_PAGE_SIZE ) )
+          r++;
+    }
+    plusd_memory_map_romcs_rom[0].save_to_snapshot = custom;
+    if( !capture_was_active ) periph_activate_type( PERIPH_TYPE_PLUSD, 0 );
+    libspectrum_snap_free( captured );
   }
 
   if( libspectrum_snap_free( snap ) ) {

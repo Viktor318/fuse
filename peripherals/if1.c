@@ -549,18 +549,16 @@ if1_to_snapshot( libspectrum_snap *snap )
   libspectrum_snap_set_interface1_paged ( snap, if1_active );
   libspectrum_snap_set_interface1_drive_count( snap, 8 );
 
-  if( if1_memory_map_romcs[0].save_to_snapshot ) {
-    libspectrum_snap_set_interface1_custom_rom( snap, 1 );
-    libspectrum_snap_set_interface1_rom_length( snap, 0, if1_rom_size );
+  libspectrum_snap_set_interface1_custom_rom( snap, 1 );
+  libspectrum_snap_set_interface1_rom_length( snap, 0, if1_rom_size );
 
-    buffer = libspectrum_new( libspectrum_byte, if1_rom_size );
+  buffer = libspectrum_new( libspectrum_byte, if1_rom_size );
 
-    for( i = 0; i < if1_rom_size / MEMORY_PAGE_SIZE; i++ )
-      memcpy( buffer + i * MEMORY_PAGE_SIZE,
-              if1_memory_map_romcs[ i ].page, MEMORY_PAGE_SIZE );
+  for( i = 0; i < if1_rom_size / MEMORY_PAGE_SIZE; i++ )
+    memcpy( buffer + i * MEMORY_PAGE_SIZE,
+            if1_memory_map_romcs[ i ].page, MEMORY_PAGE_SIZE );
 
-    libspectrum_snap_set_interface1_rom( snap, 0, buffer );
-  }
+  libspectrum_snap_set_interface1_rom( snap, 0, buffer );
 }
 
 static void

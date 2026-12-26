@@ -2324,6 +2324,16 @@ Save a snapshot (machine state, memory contents, etc.) to file. You
 can select the filename to be saved to. If it has a .szx, .z80 or .sna
 extension, the snapshot will be saved in that format. Otherwise, it
 will be saved as a .szx file.
+.PP
+For Sinclair/Amstrad and Timex machines, SZX snapshots include the machine
+ROMs only when Fuse marks them as custom; otherwise the supplied default
+ROMs are assumed. Machine ROMs for other models, including the +3e and
+Spectrum SE, are always included. Supported peripheral and cartridge ROMs
+are included regardless of whether they are custom. Matching external ROM
+files are not required to restore embedded ROMs. Z80 and SNA snapshots
+cannot preserve machine ROM images. Z80 snapshots can preserve Interface 1
+and +D ROMs, but support for other peripheral and cartridge ROMs depends
+on the snapshot format.
 .RE
 .PP
 .I "File, Recording, Record..."
@@ -3417,13 +3427,19 @@ An individual dialog is available for each Spectrum variant emulated
 by Fuse which allows selection of the ROM(s) used by that
 machine. Simply select the ROM you wish to use, and then reset the
 Spectrum for the change to take effect.
+.PP
+When restoring a snapshot, embedded ROMs take precedence over the
+configured ROM files. Loading a snapshot does not change the configured
+ROM filenames.
 .RE
 .PP
 .I "Options, Select ROMs, Peripheral ROMs"
 .RS
 The same as the Machine ROMs menu, but an individual dialog is available
 for peripherals that need a ROM. Simply select the ROM you wish to use,
-and then reset the Spectrum for the change to take effect.
+and then reset the Spectrum for the change to take effect. As with machine
+ROMs, embedded snapshot ROMs take precedence without changing the
+configured ROM filenames.
 .RE
 .PP
 .I "Options, Filter..."

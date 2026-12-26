@@ -675,14 +675,17 @@ memory_custom_rom( void )
   return 0;
 }
 
-/* Reset all ROM entries to being non-custom ROMs */
+/* Discard mappings before the machine reloads its ROMs. Unused banks must
+   not retain pointers into the memory pool freed by machine reset. */
 void
 memory_reset( void )
 {
   size_t i;
 
-  for( i = 0; i < SPECTRUM_ROM_PAGES * MEMORY_PAGES_IN_16K; i++ )
+  for( i = 0; i < SPECTRUM_ROM_PAGES * MEMORY_PAGES_IN_16K; i++ ) {
+    memory_map_rom[ i ].page = NULL;
     memory_map_rom[ i ].save_to_snapshot = 0;
+  }
 }
 
 static void
@@ -694,9 +697,27 @@ memory_rom_to_snapshot( libspectrum_snap *snap )
   size_t rom_length = 0;
   size_t i;
 
-  /* If we have custom ROMs trigger writing all roms to the snap */
-  if( !memory_custom_rom() ) return;
+  /* Official Sinclair/Amstrad and Timex models may rely on their supplied
+     defaults. Trust the existing custom flag rather than inspecting ROM bytes.
+     All other models preserve their ROMs regardless of that flag. */
+  switch( machine_current->machine ) {
+  case LIBSPECTRUM_MACHINE_16:
+  case LIBSPECTRUM_MACHINE_48:
+  case LIBSPECTRUM_MACHINE_48_NTSC:
+  case LIBSPECTRUM_MACHINE_128:
+  case LIBSPECTRUM_MACHINE_PLUS2:
+  case LIBSPECTRUM_MACHINE_PLUS2A:
+  case LIBSPECTRUM_MACHINE_PLUS3:
+  case LIBSPECTRUM_MACHINE_TC2048:
+  case LIBSPECTRUM_MACHINE_TC2068:
+  case LIBSPECTRUM_MACHINE_TS2068:
+    if( !memory_custom_rom() ) return;
+    break;
+  default:
+    break;
+  }
 
+  /* Capture every bank if any is custom, including banks not paged in. */
   libspectrum_snap_set_custom_rom( snap, 1 );
 
   /* write all ROMs to the snap */

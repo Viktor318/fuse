@@ -834,7 +834,7 @@ host_operations_test( int argc, char **argv )
       assert( resets == 1 );
       assert( fuse_host_copy_machine_info( &initial ) == FUSE_HOST_OPERATION_NOT_READY );
     } else if( !strcmp( argv[1], "open-fallback" ) ) {
-      assert( resets == 4 );
+      assert( resets == 6 );
       check_machine( "48", LIBSPECTRUM_MACHINE_48, 50 );
     } else if( !strcmp( argv[1], "open-snapshot" ) ) assert( resets == 2 );
   } else if( !strcmp( argv[1], "tape-contract" ) ) {

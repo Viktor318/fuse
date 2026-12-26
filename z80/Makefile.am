@@ -25,12 +25,17 @@ libfuse_la_SOURCES += \
                 z80/z80_debugger_variables.c \
                 z80/z80_ops.c
 
-BUILT_SOURCES += \
+z80_opcode_files = \
                  z80/opcodes_base.c \
                  z80/z80_cb.c \
                  z80/z80_ddfd.c \
                  z80/z80_ddfdcb.c \
                  z80/z80_ed.c
+
+BUILT_SOURCES += $(z80_opcode_files)
+
+# Both builds of z80_ops.c include the generated opcode handlers.
+z80/z80_ops.lo z80/z80_coretest.o: $(z80_opcode_files)
 
 z80/opcodes_base.c: $(srcdir)/z80/z80.pl $(srcdir)/z80/opcodes_base.dat
 	@$(MKDIR_P) z80

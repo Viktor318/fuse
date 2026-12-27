@@ -210,7 +210,7 @@ final class KeyboardUIView: UIView {
   }
 
   /* The letters can be read also when the keys are at their faintest */
-  private var letters: CGFloat { 0.5 + CGFloat(over ?? 1) * 0.5 }
+  private var letters: CGFloat { 0.7 + CGFloat(over ?? 1) * 0.3 }
 
   private static let background = UIColor(rgb: 0x17181b)
 
@@ -296,13 +296,19 @@ final class KeyboardUIView: UIView {
     "WHITE": .white, "BLACK": .black,
   ]
 
-  /* On its own the keyboard has the colours of the 48K; over the picture they
-     are lighter, because the picture can have the same ones */
-  private var red: UIColor { UIColor(rgb: over == nil ? 0xff574b : 0xffb8b8) }
-  private var green: UIColor { UIColor(rgb: over == nil ? 0x62c93f : 0xb3ffb8) }
+  private let red = UIColor(rgb: 0xff574b)
+  private let green = UIColor(rgb: 0x62c93f)
 
   override func draw(_ rect: CGRect) {
     let down = Set(touched.values).union(latched)
+
+    if let over = over {
+      /* The picture can have the colours of the texts: something dark
+         behind them, as strong as the keys */
+      KeyboardUIView.background.withAlphaComponent(CGFloat(over) * 0.75)
+        .setFill()
+      UIRectFill(bounds)
+    }
 
     for (key, area) in places {
       let cell = area.insetBy(dx: 4, dy: 1)
@@ -343,16 +349,13 @@ final class KeyboardUIView: UIView {
 
   private func drawBody(_ body: CGRect, down: Bool) {
     let shape = UIBezierPath(roundedRect: body, cornerRadius: 5)
-    if let over = over {
-      (down ? UIColor(white: 1, alpha: 0.6)
-            : UIColor(white: 0, alpha: CGFloat(over) * 0.9)).setFill()
-      shape.fill()
-      UIColor(white: 1, alpha: 0.2 + CGFloat(over) * 0.4).setStroke()
-    } else {
-      UIColor(rgb: down ? 0x86a5ae : 0x48666e).setFill()
-      shape.fill()
-      UIColor(rgb: 0x5d7d86).setStroke()
-    }
+    /* A pressed key is to be seen also when they are faint */
+    let strength = CGFloat(over ?? 1)
+    UIColor(rgb: down ? 0x86a5ae : 0x48666e)
+      .withAlphaComponent(down ? max(strength, 0.7) : strength).setFill()
+    shape.fill()
+    UIColor(rgb: over == nil ? 0x5d7d86 : 0x9dbbc4)
+      .withAlphaComponent(over == nil ? 1 : 0.3 + strength * 0.4).setStroke()
     shape.stroke()
   }
 

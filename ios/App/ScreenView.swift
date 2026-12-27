@@ -22,6 +22,8 @@ import UIKit
 struct ScreenView: UIViewRepresentable {
   @EnvironmentObject var emulator: Emulator
   let smooth: Bool
+  /* How much of the border is shown: 0 all of it, 1 a narrow part, 2 none */
+  let border: Int
 
   func makeUIView(context: Context) -> ScreenUIView {
     let view = ScreenUIView()
@@ -31,6 +33,11 @@ struct ScreenView: UIViewRepresentable {
 
   func updateUIView(_ view: ScreenUIView, context: Context) {
     view.picture.magnificationFilter = smooth ? .linear : .nearest
+    /* Of the 320 x 240 picture the screen itself is 256 x 192; all three
+       have the same shape */
+    let part: CGFloat = border == 2 ? 0.8 : border == 1 ? 0.9 : 1
+    view.picture.contentsRect = CGRect(x: (1 - part) / 2, y: (1 - part) / 2,
+                                       width: part, height: part)
   }
 }
 
@@ -45,7 +52,7 @@ final class ScreenUIView: UIView {
     picture.contentsGravity = .resize
     picture.magnificationFilter = .nearest
     picture.actions = ["contents": NSNull(), "bounds": NSNull(),
-                       "position": NSNull()]
+                       "position": NSNull(), "contentsRect": NSNull()]
     layer.addSublayer(picture)
   }
 

@@ -64,6 +64,19 @@ void fuse_ios_reset( int hard );
 void fuse_ios_set_paused( int paused );
 void fuse_ios_tape_toggle( void );
 void fuse_ios_tape_rewind( void );
+
+/* Settings of the engine; none of them resets the machine */
+typedef enum fuse_ios_option {
+  FUSE_IOS_OPTION_SPEAKER_VOLUME,	/* 0 to 100 */
+  FUSE_IOS_OPTION_AY_VOLUME,	/* 0 to 100 */
+  FUSE_IOS_OPTION_AY_STEREO,	/* 0: mono, 1: ABC, 2: ACB */
+  FUSE_IOS_OPTION_SPEED,	/* per cent */
+  FUSE_IOS_OPTION_AUTO_LOAD,	/* 0 or 1, like the next two */
+  FUSE_IOS_OPTION_FAST_LOAD,
+  FUSE_IOS_OPTION_LOADING_SOUND
+} fuse_ios_option;
+void fuse_ios_set_option( int option, int value );
+
 /* joystick_type_t in fuse-joystick.h */
 void fuse_ios_set_joystick_type( int type );
 

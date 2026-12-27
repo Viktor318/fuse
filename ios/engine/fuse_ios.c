@@ -47,7 +47,7 @@ typedef enum command_type {
   COMMAND_KEY, COMMAND_SPECTRUM_KEY, COMMAND_JOYSTICK, COMMAND_RELEASE_ALL,
   COMMAND_OPEN, COMMAND_SAVE_SNAPSHOT, COMMAND_SELECT_MACHINE, COMMAND_RESET,
   COMMAND_PAUSE, COMMAND_SAVE_SESSION, COMMAND_TAPE_TOGGLE, COMMAND_TAPE_REWIND,
-  COMMAND_JOYSTICK_TYPE, COMMAND_ANSWER_UNSAVED, COMMAND_STOP
+  COMMAND_JOYSTICK_TYPE, COMMAND_OPTION, COMMAND_ANSWER_UNSAVED, COMMAND_STOP
 } command_type;
 
 typedef struct command {
@@ -166,6 +166,8 @@ void fuse_ios_tape_toggle( void ) { post( COMMAND_TAPE_TOGGLE, 0, 0, NULL ); }
 void fuse_ios_tape_rewind( void ) { post( COMMAND_TAPE_REWIND, 0, 0, NULL ); }
 void fuse_ios_set_joystick_type( int type )
   { post( COMMAND_JOYSTICK_TYPE, type, 0, NULL ); }
+void fuse_ios_set_option( int option, int value )
+  { post( COMMAND_OPTION, option, value, NULL ); }
 void fuse_ios_answer_unsaved( int discard )
   { post( COMMAND_ANSWER_UNSAVED, discard, 0, NULL ); }
 
@@ -356,6 +358,38 @@ set_joystick_type( int type )
   fuse_host_free_settings( settings );
 }
 
+static void
+set_option( int option, int value )
+{
+  static const char *const stereo[] = { "Mono", "ABC", "ACB" };
+  settings_info *settings;
+
+  if( fuse_host_copy_settings( &settings ) != FUSE_HOST_OPERATION_OK ) return;
+
+  switch( (fuse_ios_option)option ) {
+  case FUSE_IOS_OPTION_SPEAKER_VOLUME: settings->volume_beeper = value; break;
+  case FUSE_IOS_OPTION_AY_VOLUME: settings->volume_ay = value; break;
+  case FUSE_IOS_OPTION_AY_STEREO:
+    if( value < 0 || value > 2 ) break;
+    libspectrum_free( settings->stereo_ay );
+    settings->stereo_ay =
+      libspectrum_new( char, strlen( stereo[ value ] ) + 1 );
+    strcpy( settings->stereo_ay, stereo[ value ] );
+    break;
+  case FUSE_IOS_OPTION_SPEED: settings->emulation_speed = value; break;
+  case FUSE_IOS_OPTION_AUTO_LOAD: settings->auto_load = !!value; break;
+  case FUSE_IOS_OPTION_FAST_LOAD:
+    settings->fastload = settings->tape_traps =
+      settings->accelerate_loader = !!value;
+    break;
+  case FUSE_IOS_OPTION_LOADING_SOUND: settings->sound_load = !!value; break;
+  }
+
+  if( fuse_host_apply_settings( settings, 0 ) != FUSE_HOST_OPERATION_OK )
+    fprintf( stderr, "Fuse: option %d = %d refused\n", option, value );
+  fuse_host_free_settings( settings );
+}
+
 /* session.c can't tell a missing session from a restored one */
 static int
 session_exists( void )
@@ -450,6 +484,7 @@ run_command( const command *next, int *paused )
   case COMMAND_TAPE_TOGGLE: fuse_host_toggle_tape_play(); break;
   case COMMAND_TAPE_REWIND: fuse_host_rewind_tape(); break;
   case COMMAND_JOYSTICK_TYPE: set_joystick_type( next->value ); break;
+  case COMMAND_OPTION: set_option( next->value, next->pressed ); break;
   case COMMAND_ANSWER_UNSAVED: answer_unsaved( next->value ); break;
   case COMMAND_STOP: return 1;
   }

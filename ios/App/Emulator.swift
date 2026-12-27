@@ -52,6 +52,8 @@ final class Emulator: NSObject, ObservableObject {
   private var pausedByInterruption = false
   private var activated = Date.distantPast
   private var audioRetry: Timer?
+  /* A window is open in front of the picture */
+  private var waiting = false
   private var link: CADisplayLink?
   private var pixels = [UInt32](
     repeating: 0, count: Int(FUSE_IOS_MAX_WIDTH * FUSE_IOS_MAX_HEIGHT))
@@ -62,6 +64,7 @@ final class Emulator: NSObject, ObservableObject {
   func start() {
     guard !started else { return }
     started = true
+    Settings.register()
 
     let session = AVAudioSession.sharedInstance()
     var rate = 0.0
@@ -88,8 +91,12 @@ final class Emulator: NSObject, ObservableObject {
     DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
       UserDefaults.standard.set(0, forKey: "failedStarts")
     }
-    _ = fuse_ios_start(roms, dataFolder.path, savedMachine, rate, frames,
-                       hungarian ? 1 : 0, failures < 2 ? 1 : 0)
+    let first = Settings.string(.startMachine)
+    let resume = Settings.bool(.resume) && failures < 2
+    _ = fuse_ios_start(roms, dataFolder.path,
+                       first.isEmpty ? savedMachine : first, rate, frames,
+                       hungarian ? 1 : 0, resume ? 1 : 0)
+    Settings.applyAll()
     fuse_ios_set_joystick_type(Int32(savedJoystick))
 
     let link = CADisplayLink(target: LinkTarget(self),
@@ -145,6 +152,7 @@ final class Emulator: NSObject, ObservableObject {
      what is running is saved on the way there, and goes on at the next
      start */
   func saveSession() {
+    guard Settings.bool(.resume) else { return }
     let application = UIApplication.shared
     var task = UIBackgroundTaskIdentifier.invalid
     let end = {
@@ -179,7 +187,7 @@ final class Emulator: NSObject, ObservableObject {
   private func updatePause() {
     audioRetry?.invalidate()
     audioRetry = nil
-    let run = active && !paused
+    let run = active && !paused && !waiting
     if run {
       do {
         try activateSound()
@@ -200,6 +208,13 @@ final class Emulator: NSObject, ObservableObject {
   /* The engine opens the sound output when it goes on after a pause */
   private func restartSound() {
     fuse_ios_set_paused(1)
+    updatePause()
+  }
+
+  func wait(_ waiting: Bool) {
+    guard self.waiting != waiting else { return }
+    self.waiting = waiting
+    if waiting { fuse_ios_release_all() }
     updatePause()
   }
 
@@ -299,15 +314,6 @@ final class Emulator: NSObject, ObservableObject {
   func select(_ machine: String) {
     savedMachine = machine
     fuse_ios_select_machine(machine)
-  }
-
-  var joystickType: Int {
-    get { savedJoystick }
-    set {
-      objectWillChange.send()
-      savedJoystick = newValue
-      fuse_ios_set_joystick_type(Int32(newValue))
-    }
   }
 
   func answerUnsaved(discard: Bool) {

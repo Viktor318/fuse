@@ -81,5 +81,7 @@ shot split 270 --landscape
 shot bottom 270 --landscape -overPicture YES
 shot top 270 --landscape -overPicture YES -keyboardOnTop YES
 shot snapshots 0 --snapshots
+shot settings 0 --settings
+shot settingswide 270 --landscape -border 2 -settingsPage 3 --settings
 shot full 270 --landscape -overPicture YES -keyboardOnTop YES \
   -fullScreen YES -showJoystick YES -keyOpacity 0.05

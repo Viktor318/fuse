@@ -343,6 +343,7 @@ final class KeyboardUIView: UIView {
       }
       touched[touch] = code
       fuse_ios_spectrum_key(code, 1)
+      KeyFeedback.shared.press()
     }
     setNeedsDisplay()
   }

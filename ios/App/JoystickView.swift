@@ -26,11 +26,23 @@ private enum Button: Int32 {
 
 /* The directions on the left, fire on the right */
 struct JoystickView: UIViewRepresentable {
+  let size: Double
+  let strength: Double
+
   func makeUIView(context: Context) -> JoystickUIView { JoystickUIView() }
-  func updateUIView(_ view: JoystickUIView, context: Context) {}
+  func updateUIView(_ view: JoystickUIView, context: Context) {
+    view.size = size
+    view.strength = strength
+  }
 }
 
 final class JoystickUIView: UIView {
+  /* Both from 0 to 1 */
+  var size = 0.5 { didSet { if size != oldValue { setNeedsDisplay() } } }
+  var strength = 0.5 {
+    didSet { if strength != oldValue { setNeedsDisplay() } }
+  }
+
   private var pressed = Set<Button>()
   private var directions: UITouch?
   private var fires = Set<UITouch>()
@@ -44,7 +56,7 @@ final class JoystickUIView: UIView {
 
   required init?(coder: NSCoder) { fatalError() }
 
-  private var radius: CGFloat { min(bounds.height / 2 - 8, 110) }
+  private var radius: CGFloat { min(bounds.height / 2 - 8, 70 + 80 * CGFloat(size)) }
   private var stick: CGPoint {
     CGPoint(x: radius + 24, y: bounds.maxY - radius - 8)
   }
@@ -60,13 +72,13 @@ final class JoystickUIView: UIView {
   }
 
   override func draw(_ rect: CGRect) {
-    let line = UIColor(white: 1, alpha: 0.45)
+    let line = UIColor(white: 1, alpha: 0.15 + 0.6 * CGFloat(strength))
     line.setStroke()
 
     let circle = UIBezierPath(arcCenter: stick, radius: radius,
                               startAngle: 0, endAngle: 2 * .pi,
                               clockwise: true)
-    UIColor(white: 0.5, alpha: 0.25).setFill()
+    UIColor(white: 0.5, alpha: 0.05 + 0.4 * CGFloat(strength)).setFill()
     circle.fill()
     circle.lineWidth = 2
     circle.stroke()
@@ -91,7 +103,8 @@ final class JoystickUIView: UIView {
                               startAngle: 0, endAngle: 2 * .pi,
                               clockwise: true)
     UIColor(red: 0.85, green: 0.1, blue: 0.1,
-            alpha: pressed.contains(.fire) ? 0.9 : 0.4).setFill()
+            alpha: pressed.contains(.fire)
+              ? 0.9 : 0.1 + 0.6 * CGFloat(strength)).setFill()
     button.fill()
     button.lineWidth = 2
     button.stroke()
@@ -117,6 +130,7 @@ final class JoystickUIView: UIView {
       fuse_ios_joystick(button.rawValue, 1)
     }
     if now != pressed {
+      if !now.subtracting(pressed).isEmpty { KeyFeedback.shared.press() }
       pressed = now
       setNeedsDisplay()
     }

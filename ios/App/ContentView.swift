@@ -33,14 +33,34 @@ struct ContentView: View {
   @State private var about = false
   @State private var snapshots = false
   @State private var browse = false
-
-  /* joystick_type_t in fuse-joystick.h */
-  private let joysticks: [(Int, String)] = [
-    (2, "Kempston"), (1, "Cursor"), (3, "Sinclair 1"), (4, "Sinclair 2"),
-    (0, "None"),
-  ]
+  @State private var settings = false
+  @AppStorage("border") private var border = 0
+  @AppStorage("joystickSize") private var joystickSize = 0.5
+  @AppStorage("joystickStrength") private var joystickStrength = 0.5
+  @AppStorage("stayAwake") private var stayAwake = true
 
   var body: some View {
+    screen
+      .sheet(isPresented: $about) { AboutView() }
+      .sheet(isPresented: $settings, onDismiss: { emulator.wait(false) }) {
+        SettingsView().environmentObject(emulator)
+      }
+      .onChange(of: stayAwake, initial: true) { _, on in
+        UIApplication.shared.isIdleTimerDisabled = on && !emulator.paused
+      }
+      .onChange(of: emulator.paused) { _, paused in
+        UIApplication.shared.isIdleTimerDisabled = stayAwake && !paused
+      }
+      .sheet(isPresented: $snapshots, onDismiss: {
+        /* One window can only come after the other has gone */
+        if browse { opening = true }
+        browse = false
+      }) {
+        SnapshotsView(browse: $browse).environmentObject(emulator)
+      }
+  }
+
+  private var screen: some View {
     GeometryReader { window in
       let landscape = window.size.width > window.size.height
       let over = overPicture && landscape
@@ -50,7 +70,7 @@ struct ContentView: View {
       VStack(spacing: 0) {
         if !fullScreen { bar(landscape: landscape) }
         ZStack {
-          ScreenView(smooth: smooth)
+          ScreenView(smooth: smooth, border: border)
             .ignoresSafeArea(edges: fullScreen ? .all : [])
           /* On the picture: the keyboard at the top or at the bottom, and
              the joystick where the keyboard isn't */
@@ -59,7 +79,11 @@ struct ContentView: View {
               OverlayKeyboardView(strength: $strength, onTop: $keyboardOnTop)
                 .frame(height: keyboardHeight)
             }
-            if showJoystick { JoystickView() } else { Spacer(minLength: 0) }
+            if showJoystick {
+              JoystickView(size: joystickSize, strength: joystickStrength)
+            } else {
+              Spacer(minLength: 0)
+            }
             if over && showKeyboard && !keyboardOnTop {
               OverlayKeyboardView(strength: $strength, onTop: $keyboardOnTop)
                 .frame(height: keyboardHeight)
@@ -93,6 +117,11 @@ struct ContentView: View {
     .statusBarHidden(fullScreen)
     .onAppear {
       /* For the test in the simulator */
+      if ProcessInfo.processInfo.arguments.contains("--settings") {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+          settings = true
+        }
+      }
       if ProcessInfo.processInfo.arguments.contains("--snapshots") {
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
           emulator.saveSnapshot(quietly: true)
@@ -131,14 +160,6 @@ struct ContentView: View {
         Text(T("The changes of the tape or disk in the machine will be lost."))
       }
     )
-    .sheet(isPresented: $about) { AboutView() }
-    .sheet(isPresented: $snapshots, onDismiss: {
-      /* One window can only come after the other has gone */
-      if browse { opening = true }
-      browse = false
-    }) {
-      SnapshotsView(browse: $browse).environmentObject(emulator)
-    }
   }
 
   private var keyboardButton: some View {
@@ -238,17 +259,13 @@ struct ContentView: View {
         Button(T("Play / Stop")) { fuse_ios_tape_toggle() }
         Button(T("Rewind")) { fuse_ios_tape_rewind() }
       }
-      Picker(T("Joystick type"),
-             selection: Binding(get: { emulator.joystickType },
-                                set: { emulator.joystickType = $0 })) {
-        ForEach(joysticks, id: \.0) { Text(T($0.1)).tag($0.0) }
-      }
-      .pickerStyle(.menu)
-      Toggle(T("Smooth picture"), isOn: $smooth)
       Divider()
       Button(T("Reset")) { fuse_ios_reset(0) }
       Button(T("Hard reset")) { fuse_ios_reset(1) }
       Divider()
+      Button { settings = true } label: {
+        Label(T("Settings…"), systemImage: "gearshape")
+      }
       Button(T("About")) { about = true }
     } label: {
       Image(systemName: "ellipsis.circle")

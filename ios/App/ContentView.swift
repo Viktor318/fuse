@@ -46,7 +46,7 @@ struct ContentView: View {
                                window.size.height * 0.42)
 
       VStack(spacing: 0) {
-        if !fullScreen { bar }
+        if !fullScreen { bar(landscape: landscape) }
         ZStack {
           ScreenView(smooth: smooth)
             .ignoresSafeArea(edges: fullScreen ? .all : [])
@@ -77,7 +77,7 @@ struct ContentView: View {
             VStack {
               let below = over && showKeyboard && keyboardOnTop
               if below { Spacer() }
-              fullScreenButtons
+              fullScreenButtons(landscape: landscape)
               if !below { Spacer() }
             }
             .padding(6)
@@ -122,33 +122,46 @@ struct ContentView: View {
   }
 
   private var keyboardButton: some View {
-    Toggle(isOn: $showKeyboard) {
+    BarButton(label: "Keyboard", on: showKeyboard) {
+      showKeyboard.toggle()
+    } icon: {
       Image(systemName: "keyboard")
     }
-    .toggleStyle(.button)
-    .accessibilityLabel(T("Keyboard"))
   }
 
-  private var fullScreenButtons: some View {
-    HStack(spacing: 22) {
-      Button { fullScreen = false } label: {
+  /* Only in landscape: in portrait the keyboard is always below */
+  @ViewBuilder private func modeButton(landscape: Bool) -> some View {
+    if landscape && showKeyboard {
+      BarButton(label: overPicture ? "Keyboard below the picture"
+                                   : "Keyboard on the picture") {
+        overPicture.toggle()
+      } icon: {
+        KeyboardModeIcon(over: overPicture)
+      }
+    }
+  }
+
+  private func fullScreenButtons(landscape: Bool) -> some View {
+    HStack(spacing: 6) {
+      BarButton(label: "Leave full screen") { fullScreen = false } icon: {
         Image(systemName: "arrow.down.right.and.arrow.up.left")
       }
-      .accessibilityLabel(T("Leave full screen"))
       keyboardButton
+      modeButton(landscape: landscape)
     }
-    .padding(.horizontal, 14)
-    .padding(.vertical, 4)
-    .tint(.white)
+    .padding(.horizontal, 8)
     .background(.black.opacity(0.35), in: Capsule())
     .opacity(0.7)
   }
 
-  private var bar: some View {
-    HStack(spacing: 22) {
+  private func bar(landscape: Bool) -> some View {
+    HStack(spacing: 6) {
       Button { opening = true } label: {
         Label(T("Open"), systemImage: "folder")
+          .frame(minHeight: BarButton<Image>.size)
+          .contentShape(Rectangle())
       }
+      .padding(.trailing, 14)
       Menu {
         ForEach(emulator.machines) { machine in
           Button { emulator.select(machine.id) } label: {
@@ -162,28 +175,31 @@ struct ContentView: View {
       } label: {
         Text(emulator.machines.first { $0.id == emulator.machine }?.name ??
              T("Machine"))
+          .frame(minHeight: BarButton<Image>.size)
+          .contentShape(Rectangle())
       }
 
       Spacer()
 
-      Button { emulator.togglePause() } label: {
+      BarButton(label: emulator.paused ? "Continue" : "Pause") {
+        emulator.togglePause()
+      } icon: {
         Image(systemName: emulator.paused ? "play.fill" : "pause.fill")
       }
-      .accessibilityLabel(T(emulator.paused ? "Continue" : "Pause"))
-      Toggle(isOn: $showJoystick) {
+      BarButton(label: "Joystick", on: showJoystick) {
+        showJoystick.toggle()
+      } icon: {
         Image(systemName: "gamecontroller")
       }
-      .toggleStyle(.button)
-      .accessibilityLabel(T("Joystick"))
       keyboardButton
-      Button { fullScreen = true } label: {
+      modeButton(landscape: landscape)
+      BarButton(label: "Full screen") { fullScreen = true } icon: {
         Image(systemName: "arrow.up.left.and.arrow.down.right")
       }
-      .accessibilityLabel(T("Full screen"))
       more
     }
     .padding(.horizontal, 16)
-    .padding(.vertical, 6)
+    .padding(.vertical, 3)
     .tint(.white)
     .background(Color(white: 0.15))
   }
@@ -204,7 +220,6 @@ struct ContentView: View {
       }
       .pickerStyle(.menu)
       Toggle(T("Smooth picture"), isOn: $smooth)
-      Toggle(T("Keyboard over the picture (landscape)"), isOn: $overPicture)
       Divider()
       Button(T("Reset")) { fuse_ios_reset(0) }
       Button(T("Hard reset")) { fuse_ios_reset(1) }
@@ -212,8 +227,59 @@ struct ContentView: View {
       Button(T("About")) { about = true }
     } label: {
       Image(systemName: "ellipsis.circle")
+        .font(.system(size: 22))
+        .frame(width: BarButton<Image>.size, height: BarButton<Image>.size)
+        .contentShape(Rectangle())
     }
     .accessibilityLabel(T("More"))
+  }
+}
+
+/* An icon that is easy to hit with a finger: Apple asks for 44 points */
+private struct BarButton<Icon: View>: View {
+  static var size: CGFloat { 44 }
+
+  let label: String
+  var on = false
+  let action: () -> Void
+  @ViewBuilder let icon: () -> Icon
+
+  var body: some View {
+    Button(action: action) {
+      icon()
+        .font(.system(size: 21))
+        .foregroundColor(.white)
+        .frame(width: Self.size, height: Self.size)
+        .background(Color(white: 1, opacity: on ? 0.22 : 0),
+                    in: RoundedRectangle(cornerRadius: 9))
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(T(label))
+    .accessibilityAddTraits(on ? .isSelected : [])
+  }
+}
+
+/* The present mode of the keyboard: solid when it has a place of its own,
+   dashed when it is on the picture */
+private struct KeyboardModeIcon: View {
+  let over: Bool
+
+  var body: some View {
+    ZStack {
+      RoundedRectangle(cornerRadius: 3)
+        .stroke(style: StrokeStyle(lineWidth: 1.8, lineCap: .round,
+                                   dash: over ? [3, 4] : []))
+      VStack(spacing: 4) {
+        HStack(spacing: 4) {
+          ForEach(0..<4, id: \.self) { _ in
+            Circle().frame(width: 2.2, height: 2.2)
+          }
+        }
+        Capsule().frame(width: 11, height: 2)
+      }
+    }
+    .frame(width: 28, height: 18)
   }
 }
 

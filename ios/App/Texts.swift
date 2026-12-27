@@ -39,8 +39,8 @@ private let texts: [String: String] = [
   "Cursor": "Kurzor",
   "None": "Nincs",
   "Smooth picture": "Simított kép",
-  "Keyboard over the picture (landscape)":
-    "Billentyűzet a képen (fekvő módban)",
+  "Keyboard on the picture": "Billentyűzet a képre",
+  "Keyboard below the picture": "Billentyűzet a kép alá",
   "Strength of the keys": "Gombok erőssége",
   "Keyboard to the top": "Billentyűzet felülre",
   "Keyboard to the bottom": "Billentyűzet alulra",

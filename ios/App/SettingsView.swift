@@ -200,13 +200,21 @@ private struct GeneralPage: View {
 private struct PicturePage: View {
   @AppStorage("smooth") private var smooth = false
   @AppStorage("border") private var border = 0
+  @AppStorage("sharp") private var sharp = true
 
   var body: some View {
-    Toggle(T("Smooth picture"), isOn: $smooth)
-    Picker(T("Size of the border"), selection: $border) {
-      Text(T("Whole")).tag(0)
-      Text(T("Narrow")).tag(1)
-      Text(T("None")).tag(2)
+    Section {
+      Picker(T("Size of the border"), selection: $border) {
+        Text(T("Whole")).tag(0)
+        Text(T("Narrow")).tag(1)
+        Text(T("None")).tag(2)
+      }
+    }
+    Section {
+      Toggle(T("Sharp pixels"), isOn: $sharp)
+      Toggle(T("Smooth picture"), isOn: $smooth)
+    } footer: {
+      Text(T("With sharp pixels every pixel has the same size, so the letters are even; the picture may be a little smaller than the space for it."))
     }
   }
 }

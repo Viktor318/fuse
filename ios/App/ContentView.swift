@@ -35,6 +35,7 @@ struct ContentView: View {
   @State private var browse = false
   @State private var settings = false
   @AppStorage("border") private var border = 0
+  @AppStorage("sharp") private var sharp = true
   @AppStorage("joystickSize") private var joystickSize = 0.5
   @AppStorage("joystickStrength") private var joystickStrength = 0.5
   @AppStorage("stayAwake") private var stayAwake = true
@@ -70,7 +71,7 @@ struct ContentView: View {
       VStack(spacing: 0) {
         if !fullScreen { bar(landscape: landscape) }
         ZStack {
-          ScreenView(smooth: smooth, border: border)
+          ScreenView(smooth: smooth, border: border, sharp: sharp)
             .ignoresSafeArea(edges: fullScreen ? .all : [])
           /* On the picture: the keyboard at the top or at the bottom, and
              the joystick where the keyboard isn't */

@@ -24,6 +24,8 @@ struct ScreenView: UIViewRepresentable {
   let smooth: Bool
   /* How much of the border is shown: 0 all of it, 1 a narrow part, 2 none */
   let border: Int
+  /* Each pixel of the Spectrum the same whole number of pixels */
+  let sharp: Bool
 
   func makeUIView(context: Context) -> ScreenUIView {
     let view = ScreenUIView()
@@ -36,6 +38,11 @@ struct ScreenView: UIViewRepresentable {
     /* Of the 320 x 240 picture the screen itself is 256 x 192; all three
        have the same shape */
     let part: CGFloat = border == 2 ? 0.8 : border == 1 ? 0.9 : 1
+    if view.part != part || view.sharp != sharp {
+      view.part = part
+      view.sharp = sharp
+      view.setNeedsLayout()
+    }
     view.picture.contentsRect = CGRect(x: (1 - part) / 2, y: (1 - part) / 2,
                                        width: part, height: part)
   }
@@ -43,6 +50,11 @@ struct ScreenView: UIViewRepresentable {
 
 final class ScreenUIView: UIView {
   let picture = CALayer()
+  /* The part of the width and of the height that is shown */
+  var part: CGFloat = 1
+  var sharp = true
+  /* The Timex machines have a picture of 640 x 480 */
+  private var imageWidth = 320
   /* What each held key of the real keyboard was sent as */
   private var held: [UIKeyboardHIDUsage: [Int32]] = [:]
 
@@ -60,13 +72,33 @@ final class ScreenUIView: UIView {
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    let scale = min(bounds.width / 4, bounds.height / 3)
-    picture.frame = CGRect(x: bounds.midX - 2 * scale,
-                           y: bounds.midY - 1.5 * scale,
-                           width: 4 * scale, height: 3 * scale)
+    let screen = window?.screen.scale ?? traitCollection.displayScale
+    var height = min(bounds.width * 3 / 4, bounds.height)
+    if sharp && screen > 0 {
+      let lines = CGFloat(imageWidth) * 3 / 4 * part
+      let times = (height * screen / lines + 0.001).rounded(.down)
+      /* Too small for even one: it has to be reduced */
+      if times >= 1 { height = times * lines / screen }
+    }
+    let width = height * 4 / 3
+
+    /* On whole pixels of the iPad, wherever this view is in the window */
+    let place = convert(CGPoint.zero, to: nil)
+    func whole(_ middle: CGFloat, _ size: CGFloat, _ start: CGFloat)
+      -> CGFloat {
+      guard screen > 0 else { return middle - size / 2 }
+      return ((middle - size / 2 + start) * screen).rounded() / screen - start
+    }
+    picture.frame = CGRect(x: whole(bounds.midX, width, place.x),
+                           y: whole(bounds.midY, height, place.y),
+                           width: width, height: height)
   }
 
   func show(_ pixels: [UInt32], width: Int, height: Int) {
+    if width != imageWidth {
+      imageWidth = width
+      setNeedsLayout()
+    }
     let data = pixels.withUnsafeBytes {
       Data(bytes: $0.baseAddress!, count: width * height * 4)
     }

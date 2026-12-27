@@ -63,6 +63,9 @@ private let texts: [String: String] = [
   "Restore the defaults?": "Visszaállítod az alapértékeket?",
   "Size of the border": "Keret mérete",
   "Whole": "Teljes",
+  "Sharp pixels": "Éles képpontok",
+  "With sharp pixels every pixel has the same size, so the letters are even; the picture may be a little smaller than the space for it.":
+    "Éles képpontokkal minden képpont egyforma méretű, ezért a betűk egyenletesek. A kép ilyenkor kicsit kisebb lehet a rendelkezésre álló helynél.",
   "Narrow": "Keskeny",
   "Volume of the speaker": "Hangszóró hangereje",
   "Volume of the AY": "AY hangereje",

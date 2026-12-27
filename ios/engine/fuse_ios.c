@@ -20,6 +20,7 @@
 #include "config.h"
 
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -72,6 +73,8 @@ static int start_sound;
 
 /* Only for the engine thread */
 static unsigned int frame;
+/* The same for the other threads */
+static _Atomic unsigned int frames_run;
 static struct { int type, value; unsigned int frame; } held[ KEY_SLOTS ];
 static fuse_open_request question;
 static char current_machine[ 32 ];
@@ -156,6 +159,12 @@ void fuse_ios_set_joystick_type( int type )
   { post( COMMAND_JOYSTICK_TYPE, type, 0, NULL ); }
 void fuse_ios_answer_unsaved( int discard )
   { post( COMMAND_ANSWER_UNSAVED, discard, 0, NULL ); }
+
+unsigned int
+fuse_ios_frames( void )
+{
+  return atomic_load( &frames_run );
+}
 
 int
 fuse_ios_machine( size_t index, const char **id, const char **name )
@@ -466,6 +475,7 @@ engine_thread( void *unused )
   while( !run_commands( &paused ) ) {
     fuse_run_result run = fuse_run_frame();
     frame++;
+    atomic_store( &frames_run, frame );
     /* Nothing should stop it here; if something does, don't spin */
     if( run != FUSE_RUN_COMPLETED ) usleep( 20000 );
   }

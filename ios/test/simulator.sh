@@ -45,6 +45,22 @@ shot() {
   xcrun simctl spawn "$DEVICE" launchctl list | grep "$ID"
 }
 
+# Into the background and back, with an interruption that never ends: the
+# emulation has to go on
+xcrun simctl launch --terminate-running-process \
+  --stderr="$SHOTS/resume.txt" "$DEVICE" "$ID" --interrupt
+sleep 25
+for round in 1 2; do
+  xcrun simctl launch "$DEVICE" com.apple.Preferences
+  sleep 15
+  xcrun simctl launch "$DEVICE" "$ID"
+  sleep 15
+done
+grep "Fuse:" "$SHOTS/resume.txt"
+grep -q "interruption began" "$SHOTS/resume.txt"
+[ "$(grep -cE "Fuse: [1-9][0-9]+ frames in 4 s after activation, running" \
+     "$SHOTS/resume.txt")" -ge 2 ]
+
 shot portrait 0 -showJoystick YES
 shot split 270 --landscape
 shot bottom 270 --landscape -overPicture YES

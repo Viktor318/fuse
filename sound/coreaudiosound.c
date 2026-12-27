@@ -262,6 +262,10 @@ sound_lowlevel_end( void )
   OSStatus err;
   if( audio_output_started ) {
     err = AudioOutputUnitStop( output_unit );
+#if TARGET_OS_IPHONE
+    /* The system may have stopped it already; disposing of it decides */
+    err = noErr;
+#endif
     if( err ) {
       ui_error( UI_ERROR_ERROR, "AudioOutputUnitStop=%ld", (long)err );
       audio_teardown_failed = 1;
@@ -463,13 +467,89 @@ fail:
   return 1;
 }
 
+#if TARGET_OS_IPHONE
+
+/* iOS stops the output whenever it wants to: for a call, for another
+   application, or in the background, and not always with a notice. Nobody
+   empties the FIFO then, so the wait for room in it must have an end, or the
+   emulation (and every request to it) would hang for ever. */
+#define OUTPUT_STALL_WAITS 25	/* Of at most 10 ms each */
+#define OUTPUT_STILL_DEAD_WAITS 4	/* After a stall, until it recovers */
+
+static int output_stalled;
+
+/* The last start of the output failed; it is tried again for each batch */
+static int output_start_failed;
+
+/* Wait until the batch can be admitted. If the output is dead, drop what is
+   in the FIFO: there is room then, and the next batch starts it again. */
+static int
+make_room( unsigned int frames )
+{
+  unsigned int bytes_per_frame = device_format.mBytesPerFrame;
+  uint32_t generation = audio_progress_snapshot( &progress );
+  unsigned int waits = 0;
+  int admitted;
+
+  while( !( admitted = audio_pacing_can_admit( &pacing, &sound_fifo,
+                                               bytes_per_frame, frames ) ) ) {
+    uint32_t now;
+    int error = 0;
+
+    if( audio_output_started )
+      error = audio_pacing_wait( &pacing, &progress, &sound_fifo,
+                                 bytes_per_frame, frames, true );
+    if( error ) return error;
+
+    now = audio_progress_snapshot( &progress );
+    if( now != generation ) {
+      generation = now;
+      waits = 0;
+      output_stalled = 0;
+      continue;
+    }
+    if( audio_output_started &&
+        ++waits < ( output_stalled ? OUTPUT_STILL_DEAD_WAITS :
+                                     OUTPUT_STALL_WAITS ) ) continue;
+
+    /* No callback can run once this returns, so the FIFO may be flushed */
+    if( audio_output_started ) AudioOutputUnitStop( output_unit );
+    if( audio_output_started ) output_stalled = 1;
+    audio_output_started = 0;
+    sfifo_flush( &sound_fifo );
+    generation = audio_progress_snapshot( &progress );
+    waits = 0;
+  }
+
+  return admitted < 0 ? admitted : 0;
+}
+
+#endif			/* #if TARGET_OS_IPHONE */
+
 int
 sound_lowlevel_reserve( unsigned int frames )
 {
+#if TARGET_OS_IPHONE
+  int error = audio_pacing_pending( &pacing, &sound_fifo,
+                                    device_format.mBytesPerFrame, frames,
+                                    sound_normal_producer_context(),
+                                    audio_output_started );
+  if( error < 0 ) return error;
+  if( frames ) {
+    /* Without an output this gives the emulation its speed */
+    if( output_start_failed )
+      usleep( 1000000.0 * frames / device_format.mSampleRate );
+    error = make_room( frames );
+    if( error ) return error;
+    if( pacing.ready ) pacing.reserved = true;
+  }
+  return 0;
+#else
   return audio_pacing_reserve( &pacing, &progress, &sound_fifo,
                               device_format.mBytesPerFrame, frames,
                               sound_normal_producer_context(),
                               audio_output_started );
+#endif
 }
 
 /* Copy the frame-batched sound data to the FIFO. */
@@ -510,6 +590,10 @@ sound_lowlevel_frame( libspectrum_signed_word *data, int sample_count )
     /* Start rendering. DefaultOutputUnit performs any format conversions
        needed by the default device. */
     OSStatus err = AudioOutputUnitStart( output_unit );
+#if TARGET_OS_IPHONE
+    output_start_failed = !!err;
+    if( err ) return;
+#endif
     if( err ) {
       ui_error( UI_ERROR_ERROR, "AudioOutputUnitStart=%ld", (long)err );
       return;

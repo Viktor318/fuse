@@ -58,6 +58,9 @@ void fuse_ios_tape_rewind( void );
 /* joystick_type_t in fuse-joystick.h */
 void fuse_ios_set_joystick_type( int type );
 
+/* How many frames were run so far; doesn't change while it is paused */
+unsigned int fuse_ios_frames( void );
+
 /* Copies the picture (0xffRRGGBB pixels, width * height of them without
    gaps) if it isn't the one of *serial; returns whether it did. The buffer
    holds FUSE_IOS_MAX_WIDTH * FUSE_IOS_MAX_HEIGHT pixels. */

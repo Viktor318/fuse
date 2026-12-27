@@ -48,7 +48,10 @@ final class Emulator: NSObject, ObservableObject {
 
   private var started = false
   private var active = true
-  private var interrupted = false
+  /* Paused because of a call or the sound of another application */
+  private var pausedByInterruption = false
+  private var activated = Date.distantPast
+  private var audioRetry: Timer?
   private var link: CADisplayLink?
   private var pixels = [UInt32](
     repeating: 0, count: Int(FUSE_IOS_MAX_WIDTH * FUSE_IOS_MAX_HEIGHT))
@@ -64,11 +67,7 @@ final class Emulator: NSObject, ObservableObject {
     var rate = 0.0
     var frames: UInt32 = 0
     do {
-      /* Sound also with the ringer off */
-      try session.setCategory(.playback, mode: .default)
-      try session.setPreferredSampleRate(48000)
-      try session.setPreferredIOBufferDuration(0.01)
-      try session.setActive(true)
+      try activateSound()
       rate = session.sampleRate
       frames = UInt32((session.ioBufferDuration * rate).rounded(.up))
     } catch {
@@ -77,6 +76,9 @@ final class Emulator: NSObject, ObservableObject {
     NotificationCenter.default.addObserver(
       self, selector: #selector(audioInterrupted),
       name: AVAudioSession.interruptionNotification, object: session)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(audioReset),
+      name: AVAudioSession.mediaServicesWereResetNotification, object: session)
 
     let roms = Bundle.main.bundlePath + "/roms"
     NSLog("Fuse: starting, sound at \(rate) Hz, \(frames) frames")
@@ -90,8 +92,17 @@ final class Emulator: NSObject, ObservableObject {
     link.add(to: .main, forMode: .common)
     self.link = link
 
-    /* For the test in the simulator: --open file */
+    /* For the test in the simulator: --open file, --interrupt (an
+       interruption that never ends) */
     let arguments = ProcessInfo.processInfo.arguments
+    if arguments.contains("--interrupt") {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+        NotificationCenter.default.post(
+          name: AVAudioSession.interruptionNotification, object: session,
+          userInfo: [AVAudioSessionInterruptionTypeKey:
+                       AVAudioSession.InterruptionType.began.rawValue])
+      }
+    }
     if let index = arguments.firstIndex(of: "--open"),
        index + 1 < arguments.count {
       DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
@@ -104,30 +115,104 @@ final class Emulator: NSObject, ObservableObject {
   func setActive(_ active: Bool) {
     guard self.active != active else { return }
     self.active = active
-    if !active { fuse_ios_release_all() }
+    if active {
+      activated = Date()
+      /* The end of an interruption is not always reported */
+      endInterruption()
+      logLife()
+    } else {
+      fuse_ios_release_all()
+    }
     updatePause()
   }
 
   func togglePause() {
+    pausedByInterruption = false
     paused.toggle()
     updatePause()
   }
 
+  private func activateSound() throws {
+    let session = AVAudioSession.sharedInstance()
+    /* Sound also with the ringer off */
+    try session.setCategory(.playback, mode: .default)
+    try session.setPreferredSampleRate(48000)
+    try session.setPreferredIOBufferDuration(0.01)
+    try session.setActive(true)
+  }
+
   private func updatePause() {
-    let stop = paused || !active || interrupted
-    if !stop { try? AVAudioSession.sharedInstance().setActive(true) }
-    fuse_ios_set_paused(stop ? 1 : 0)
+    audioRetry?.invalidate()
+    audioRetry = nil
+    let run = active && !paused
+    if run {
+      do {
+        try activateSound()
+      } catch {
+        /* Without sound for now: the emulation goes on, and the sound is
+           started again when it can be */
+        NSLog("Fuse: no sound yet: \(error)")
+        audioRetry = Timer.scheduledTimer(withTimeInterval: 2,
+                                          repeats: false) { [weak self] _ in
+          self?.restartSound()
+        }
+      }
+    }
+    fuse_ios_set_paused(run ? 0 : 1)
     link?.isPaused = !active
+  }
+
+  /* The engine opens the sound output when it goes on after a pause */
+  private func restartSound() {
+    fuse_ios_set_paused(1)
+    updatePause()
+  }
+
+  private func endInterruption() {
+    guard pausedByInterruption else { return }
+    pausedByInterruption = false
+    paused = false
   }
 
   /* A call or another application takes the sound */
   @objc private func audioInterrupted(_ notification: Notification) {
     guard let value = notification.userInfo?[
             AVAudioSessionInterruptionTypeKey] as? UInt else { return }
+    let began = value == AVAudioSession.InterruptionType.began.rawValue
     DispatchQueue.main.async {
-      self.interrupted =
-        value == AVAudioSession.InterruptionType.began.rawValue
-      self.updatePause()
+      NSLog("Fuse: interruption \(began ? "began" : "ended")")
+      /* In the background it waits anyway */
+      guard self.active else { return }
+      if !began {
+        self.endInterruption()
+        self.restartSound()
+      } else if Date().timeIntervalSince(self.activated) < 3 {
+        /* An old one, from the time in the background; its end may never
+           come */
+        self.restartSound()
+      } else if !self.paused {
+        /* The user sees the pause, and can end it too */
+        self.pausedByInterruption = true
+        self.paused = true
+        self.updatePause()
+      }
+    }
+  }
+
+  /* The sound system of the iPad was restarted */
+  @objc private func audioReset(_ notification: Notification) {
+    DispatchQueue.main.async {
+      if self.active { self.restartSound() }
+    }
+  }
+
+  /* For the test in the simulator, and for finding faults: does it run? */
+  private func logLife() {
+    let before = fuse_ios_frames()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+      let run = fuse_ios_frames() &- before
+      NSLog("Fuse: \(run) frames in 4 s after activation, " +
+            "\(self.paused ? "paused" : "running")")
     }
   }
 

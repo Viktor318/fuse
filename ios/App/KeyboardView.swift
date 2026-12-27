@@ -266,8 +266,13 @@ final class KeyboardUIView: UIView {
   }
 
   override func draw(_ rect: CGRect) {
-    let red = UIColor(red: 1, green: 0.35, blue: 0.35, alpha: 1)
-    let green = UIColor(red: 0.35, green: 0.9, blue: 0.4, alpha: 1)
+    /* Lighter over the picture, which can have the same colours */
+    let red = over == nil
+      ? UIColor(red: 1, green: 0.35, blue: 0.35, alpha: 1)
+      : UIColor(red: 1, green: 0.72, blue: 0.72, alpha: 1)
+    let green = over == nil
+      ? UIColor(red: 0.35, green: 0.9, blue: 0.4, alpha: 1)
+      : UIColor(red: 0.7, green: 1, blue: 0.72, alpha: 1)
     let down = Set(touched.values).union(latched)
 
     for (key, area) in places {

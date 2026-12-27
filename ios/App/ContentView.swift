@@ -122,7 +122,7 @@ struct ContentView: View {
   }
 
   private var keyboardButton: some View {
-    BarButton(label: "Keyboard", on: showKeyboard) {
+    BarButton(label: "Keyboard", on: showKeyboard, font: 24) {
       showKeyboard.toggle()
     } icon: {
       Image(systemName: "keyboard")
@@ -157,7 +157,9 @@ struct ContentView: View {
   private func bar(landscape: Bool) -> some View {
     HStack(spacing: 6) {
       Button { opening = true } label: {
-        Label(T("Open"), systemImage: "folder")
+        Label { Text(T("Open")) } icon: {
+          Image(systemName: "folder").font(.system(size: 25))
+        }
           .frame(minHeight: BarButton<Image>.size)
           .contentShape(Rectangle())
       }
@@ -186,7 +188,7 @@ struct ContentView: View {
       } icon: {
         Image(systemName: emulator.paused ? "play.fill" : "pause.fill")
       }
-      BarButton(label: "Joystick", on: showJoystick) {
+      BarButton(label: "Joystick", on: showJoystick, font: 24) {
         showJoystick.toggle()
       } icon: {
         Image(systemName: "gamecontroller")
@@ -227,7 +229,7 @@ struct ContentView: View {
       Button(T("About")) { about = true }
     } label: {
       Image(systemName: "ellipsis.circle")
-        .font(.system(size: 22))
+        .font(.system(size: 27))
         .frame(width: BarButton<Image>.size, height: BarButton<Image>.size)
         .contentShape(Rectangle())
     }
@@ -241,13 +243,16 @@ private struct BarButton<Icon: View>: View {
 
   let label: String
   var on = false
+  /* The symbols are drawn about 32 points wide; the wide ones need a smaller
+     font for that */
+  var font: CGFloat = 27
   let action: () -> Void
   @ViewBuilder let icon: () -> Icon
 
   var body: some View {
     Button(action: action) {
       icon()
-        .font(.system(size: 21))
+        .font(.system(size: font))
         .foregroundColor(.white)
         .frame(width: Self.size, height: Self.size)
         .background(Color(white: 1, opacity: on ? 0.22 : 0),
@@ -268,18 +273,18 @@ private struct KeyboardModeIcon: View {
   var body: some View {
     ZStack {
       RoundedRectangle(cornerRadius: 3)
-        .stroke(style: StrokeStyle(lineWidth: 1.8, lineCap: .round,
-                                   dash: over ? [3, 4] : []))
-      VStack(spacing: 4) {
-        HStack(spacing: 4) {
+        .stroke(style: StrokeStyle(lineWidth: 2.2, lineCap: .round,
+                                   dash: over ? [3.5, 4.8] : []))
+      VStack(spacing: 5) {
+        HStack(spacing: 4.6) {
           ForEach(0..<4, id: \.self) { _ in
-            Circle().frame(width: 2.2, height: 2.2)
+            Circle().frame(width: 2.7, height: 2.7)
           }
         }
-        Capsule().frame(width: 11, height: 2)
+        Capsule().frame(width: 13, height: 2.4)
       }
     }
-    .frame(width: 28, height: 18)
+    .frame(width: 33, height: 22)
   }
 }
 

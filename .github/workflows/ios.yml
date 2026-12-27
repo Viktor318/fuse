@@ -1,4 +1,4 @@
-# The iPad edition: the engine, the application and a run in the simulator
+# The iPad edition: the application for the iPad, and a run in the simulator
 name: iPad
 
 on:
@@ -11,8 +11,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    runs-on: macos-latest
+  # Two jobs on different images: the Mac runners are often scarce
+  device:
+    name: iPad application
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -20,28 +22,13 @@ jobs:
       - name: Tools
         run: brew install automake libtool pkg-config xcodegen
 
-      - name: Engine for the device
+      - name: Engine
         run: ios/build-core.sh iphoneos
 
-      - name: Engine for the simulator
-        run: ios/build-core.sh iphonesimulator
-
-      - name: Project
-        run: cd ios && xcodegen generate
-
-      - name: Application for the simulator
-        run: |
-          set -o pipefail
-          cd ios
-          xcodebuild -project Fuse.xcodeproj -scheme Fuse -configuration Release \
-            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO \
-            -quiet build 2>&1 | grep -E "error|warning: unre|Undefined|_[a-z]|FAILED" || true
-          test -d build/sim/Build/Products/Release-iphonesimulator/Fuse.app
-
-      - name: Application for the iPad (not signed)
+      - name: Application (not signed)
         run: |
           cd ios
+          xcodegen generate
           xcodebuild -project Fuse.xcodeproj -scheme Fuse -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO -quiet build
@@ -55,7 +42,32 @@ jobs:
           name: Fuse-iPad
           path: ios/build/Fuse-iPad.ipa
 
-      - name: Run in the simulator
+      - name: Logs of a failed configure
+        if: failure()
+        run: tail -n 60 ios/build/*/*/config.log || true
+
+  simulator:
+    name: Run in the simulator
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Tools
+        run: brew install automake libtool pkg-config xcodegen
+
+      - name: Engine
+        run: ios/build-core.sh iphonesimulator
+
+      - name: Application
+        run: |
+          cd ios
+          xcodegen generate
+          xcodebuild -project Fuse.xcodeproj -scheme Fuse -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO -quiet build
+
+      - name: Run
         run: ios/test/simulator.sh
 
       - uses: actions/upload-artifact@v7

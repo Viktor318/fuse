@@ -31,7 +31,7 @@ struct Message: Identifiable {
   let text: String
 }
 
-final class Emulator: ObservableObject {
+final class Emulator: NSObject, ObservableObject {
   @Published var machines: [Machine] = []
   @Published var machine = "48"
   @Published var paused = false
@@ -243,7 +243,7 @@ final class Emulator: ObservableObject {
 }
 
 /* The display link keeps its target; the emulator isn't to be kept by it */
-private final class LinkTarget {
+private final class LinkTarget: NSObject {
   weak var emulator: Emulator?
   init(_ emulator: Emulator) { self.emulator = emulator }
   @objc func tick() { emulator?.tick() }

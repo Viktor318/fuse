@@ -14,7 +14,7 @@
 
 # Usage (on macOS, with Xcode, automake, libtool and pkg-config):
 #   ios/build-core.sh iphoneos          for the iPad and the iPhone
-#   ios/build-core.sh iphonesimulator   for the simulator (Apple Silicon)
+#   ios/build-core.sh iphonesimulator   for the simulator, on this kind of Mac
 #
 # The result, ios/build/<sdk>/libfusecore.a, holds the engine, our user
 # interface functions (ios/engine) and libspectrum.
@@ -33,7 +33,7 @@ JOBS="$(sysctl -n hw.ncpu)"
 
 case "$SDK" in
   iphoneos) TARGET="arm64-apple-ios$MIN_IOS" ;;
-  iphonesimulator) TARGET="arm64-apple-ios$MIN_IOS-simulator" ;;
+  iphonesimulator) TARGET="$(uname -m)-apple-ios$MIN_IOS-simulator" ;;
   *) echo "Unknown SDK: $SDK" >&2; exit 1 ;;
 esac
 
@@ -45,6 +45,15 @@ export CFLAGS="-O2 -g"
 # The tools that run during the build are for the Mac itself
 export CC_FOR_BUILD="$(xcrun --sdk macosx --find clang) -isysroot $(xcrun --sdk macosx --show-sdk-path)"
 
+# Not the same text even with the same processor, so that configure takes it
+# as a cross build
+case "$TARGET" in
+  arm64-*) HOST="aarch64-apple-darwin" ;;
+  *) HOST="x86_64-apple-darwin" ;;
+esac
+CROSS=( --build="$(uname -m | sed s/arm64/aarch64/)-apple-darwin$(uname -r)"
+        --host="$HOST" )
+
 mkdir -p "$OUT/libspectrum" "$OUT/fuse" "$SRC"
 
 [ -d "$SRC/libspectrum" ] ||
@@ -54,7 +63,7 @@ mkdir -p "$OUT/libspectrum" "$OUT/fuse" "$SRC"
 
 cd "$OUT/libspectrum"
 [ -f Makefile ] || "$SRC/libspectrum/configure" \
-  --host=aarch64-apple-darwin --prefix="$PREFIX" --with-fake-glib \
+  "${CROSS[@]}" --prefix="$PREFIX" --with-fake-glib \
   --without-libgcrypt --without-libaudiofile --disable-shared
 make -j"$JOBS" install
 
@@ -62,7 +71,7 @@ cd "$OUT/fuse"
 export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig"
 [ -f Makefile ] || LIBSPECTRUM_CFLAGS="-I$PREFIX/include" \
   LIBSPECTRUM_LIBS="-L$PREFIX/lib -lspectrum -lbz2 -lz" \
-  "$ROOT/configure" --host=aarch64-apple-darwin --with-null-ui \
+  "$ROOT/configure" "${CROSS[@]}" --with-null-ui \
   --with-audio-driver=coreaudio --without-libxml2 --without-png \
   --without-gtk --without-x --disable-shared --disable-desktop-integration \
   --disable-internal-tests

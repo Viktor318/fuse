@@ -11,10 +11,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Two jobs on different images: the Mac runners are often scarce
+  # On Intel machines: those with Apple Silicon are often not available
   device:
     name: iPad application
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -48,7 +48,7 @@ jobs:
 
   simulator:
     name: Run in the simulator
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -65,7 +65,7 @@ jobs:
           xcodegen generate
           xcodebuild -project Fuse.xcodeproj -scheme Fuse -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO -quiet build
+            -derivedDataPath build/sim ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO -quiet build
 
       - name: Run
         run: ios/test/simulator.sh

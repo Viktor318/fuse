@@ -27,18 +27,79 @@ enum SpectrumKey {
   static let space: Int32 = 0x20
 }
 
-/* How strong the keys are when they are over the picture */
-enum KeyStrength: Int, CaseIterable {
-  case faint, medium, strong
+/* The keyboard on the picture: the strength of the keys can be set on its
+   left, the button on its right moves it to the top or to the bottom */
+struct OverlayKeyboardView: View {
+  @Binding var strength: Double
+  @Binding var onTop: Bool
 
-  var name: String { ["Faint", "Medium", "Strong"][rawValue] }
-  var keys: CGFloat { [0.18, 0.38, 0.62][rawValue] }
-  var letters: CGFloat { [0.6, 0.8, 1][rawValue] }
+  var body: some View {
+    GeometryReader { area in
+      let side = max(44, area.size.width * 0.08)
+      HStack(spacing: 0) {
+        VStack(spacing: 6) {
+          Image(systemName: "circle.fill")
+          StrengthSlider(value: $strength)
+          Image(systemName: "circle.dotted")
+        }
+        .font(.footnote)
+        .padding(.vertical, area.size.height * 0.08)
+        .frame(width: side)
+
+        KeyboardView(over: strength)
+
+        Button { onTop.toggle() } label: {
+          Image(systemName: onTop ? "arrow.down.to.line" : "arrow.up.to.line")
+            .font(.title3)
+            .frame(width: 44, height: 44)
+            .background(.black.opacity(0.5), in: Circle())
+            .overlay(Circle().stroke(.white.opacity(0.6)))
+        }
+        .accessibilityLabel(T(onTop ? "Keyboard to the bottom"
+                                    : "Keyboard to the top"))
+        .frame(width: side)
+      }
+      .foregroundColor(.white)
+      .shadow(color: .black, radius: 2)
+    }
+  }
+}
+
+/* A vertical slider from 0 (at the bottom) to 1 */
+private struct StrengthSlider: View {
+  @Binding var value: Double
+
+  var body: some View {
+    GeometryReader { area in
+      let knob: CGFloat = 26
+      let way = max(1, area.size.height - knob)
+      ZStack(alignment: .top) {
+        Capsule().fill(.black.opacity(0.5))
+          .overlay(Capsule().stroke(.white.opacity(0.5)))
+          .frame(width: 8)
+        Circle().fill(.white)
+          .frame(width: knob, height: knob)
+          .offset(y: (1 - value) * way)
+      }
+      .frame(maxWidth: .infinity)
+      .contentShape(Rectangle())
+      .gesture(DragGesture(minimumDistance: 0).onChanged {
+        value = min(1, max(0, 1 - ($0.location.y - knob / 2) / way))
+      })
+    }
+    .accessibilityElement()
+    .accessibilityLabel(T("Strength of the keys"))
+    .accessibilityValue("\(Int((value * 100).rounded())) %")
+    .accessibilityAdjustableAction {
+      value = min(1, max(0, value + ($0 == .increment ? 0.1 : -0.1)))
+    }
+  }
 }
 
 struct KeyboardView: UIViewRepresentable {
-  /* nil: a keyboard of its own, not over the picture */
-  var over: KeyStrength?
+  /* The strength of the keys, 0 to 1, when they are over the picture;
+     nil: a keyboard of its own */
+  var over: Double?
 
   func makeUIView(context: Context) -> KeyboardUIView { KeyboardUIView() }
   func updateUIView(_ view: KeyboardUIView, context: Context) {
@@ -115,7 +176,7 @@ final class KeyboardUIView: UIView {
                   width: 1.25)],
   ]
 
-  var over: KeyStrength? {
+  var over: Double? {
     didSet {
       guard over != oldValue else { return }
       isOpaque = over == nil
@@ -123,6 +184,9 @@ final class KeyboardUIView: UIView {
       setNeedsDisplay()
     }
   }
+
+  /* The letters can be read also when the keys are at their faintest */
+  private var letters: CGFloat { over.map { 0.5 + $0 * 0.5 } ?? 1 }
 
   private static let background = UIColor(white: 0.1, alpha: 1)
 
@@ -180,7 +244,7 @@ final class KeyboardUIView: UIView {
     repeat {
       attributes = [
         .font: UIFont.systemFont(ofSize: size, weight: bold ? .bold : .medium),
-        .foregroundColor: color.withAlphaComponent(over?.letters ?? 1),
+        .foregroundColor: color.withAlphaComponent(letters),
         .paragraphStyle: style]
       if over != nil {
         /* Readable on any colour of the picture */
@@ -212,10 +276,10 @@ final class KeyboardUIView: UIView {
       let shape = UIBezierPath(roundedRect: body, cornerRadius: 6)
       if let over = over {
         (down.contains(key.code) ? UIColor(white: 1, alpha: 0.6)
-                                 : UIColor(white: 0, alpha: over.keys))
+                                 : UIColor(white: 0, alpha: over * 0.9))
           .setFill()
         shape.fill()
-        UIColor(white: 1, alpha: over.letters * 0.6).setStroke()
+        UIColor(white: 1, alpha: 0.2 + over * 0.4).setStroke()
         shape.stroke()
       } else {
         (down.contains(key.code) ? UIColor(white: 0.55, alpha: 1)

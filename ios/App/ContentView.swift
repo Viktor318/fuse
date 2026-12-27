@@ -27,7 +27,7 @@ struct ContentView: View {
   /* In landscape the picture has the whole height, with the keyboard on it */
   @AppStorage("overPicture") private var overPicture = false
   @AppStorage("keyboardOnTop") private var keyboardOnTop = false
-  @AppStorage("keyStrength") private var strength = KeyStrength.medium
+  @AppStorage("keyOpacity") private var strength = 0.4
   @AppStorage("fullScreen") private var fullScreen = false
   @State private var opening = false
   @State private var about = false
@@ -46,7 +46,7 @@ struct ContentView: View {
                                window.size.height * 0.42)
 
       VStack(spacing: 0) {
-        if !fullScreen { bar(over: over) }
+        if !fullScreen { bar }
         ZStack {
           ScreenView(smooth: smooth)
             .ignoresSafeArea(edges: fullScreen ? .all : [])
@@ -54,11 +54,13 @@ struct ContentView: View {
              the joystick where the keyboard isn't */
           VStack(spacing: 0) {
             if over && showKeyboard && keyboardOnTop {
-              KeyboardView(over: strength).frame(height: keyboardHeight)
+              OverlayKeyboardView(strength: $strength, onTop: $keyboardOnTop)
+                .frame(height: keyboardHeight)
             }
             if showJoystick { JoystickView() } else { Spacer(minLength: 0) }
             if over && showKeyboard && !keyboardOnTop {
-              KeyboardView(over: strength).frame(height: keyboardHeight)
+              OverlayKeyboardView(strength: $strength, onTop: $keyboardOnTop)
+                .frame(height: keyboardHeight)
             }
           }
           if emulator.paused {
@@ -75,7 +77,7 @@ struct ContentView: View {
             VStack {
               let below = over && showKeyboard && keyboardOnTop
               if below { Spacer() }
-              fullScreenButtons(over: over)
+              fullScreenButtons
               if !below { Spacer() }
             }
             .padding(6)
@@ -127,23 +129,13 @@ struct ContentView: View {
     .accessibilityLabel(T("Keyboard"))
   }
 
-  private var moveButton: some View {
-    Button { keyboardOnTop.toggle() } label: {
-      Image(systemName: keyboardOnTop ? "arrow.down.to.line"
-                                      : "arrow.up.to.line")
-    }
-    .accessibilityLabel(T(keyboardOnTop ? "Keyboard to the bottom"
-                                        : "Keyboard to the top"))
-  }
-
-  private func fullScreenButtons(over: Bool) -> some View {
+  private var fullScreenButtons: some View {
     HStack(spacing: 22) {
       Button { fullScreen = false } label: {
         Image(systemName: "arrow.down.right.and.arrow.up.left")
       }
       .accessibilityLabel(T("Leave full screen"))
       keyboardButton
-      if over && showKeyboard { moveButton }
     }
     .padding(.horizontal, 14)
     .padding(.vertical, 4)
@@ -152,7 +144,7 @@ struct ContentView: View {
     .opacity(0.7)
   }
 
-  private func bar(over: Bool) -> some View {
+  private var bar: some View {
     HStack(spacing: 22) {
       Button { opening = true } label: {
         Label(T("Open"), systemImage: "folder")
@@ -184,7 +176,6 @@ struct ContentView: View {
       .toggleStyle(.button)
       .accessibilityLabel(T("Joystick"))
       keyboardButton
-      if over && showKeyboard { moveButton }
       Button { fullScreen = true } label: {
         Image(systemName: "arrow.up.left.and.arrow.down.right")
       }
@@ -214,10 +205,6 @@ struct ContentView: View {
       .pickerStyle(.menu)
       Toggle(T("Smooth picture"), isOn: $smooth)
       Toggle(T("Keyboard over the picture (landscape)"), isOn: $overPicture)
-      Picker(T("Strength of the keys"), selection: $strength) {
-        ForEach(KeyStrength.allCases, id: \.self) { Text(T($0.name)).tag($0) }
-      }
-      .pickerStyle(.menu)
       Divider()
       Button(T("Reset")) { fuse_ios_reset(0) }
       Button(T("Hard reset")) { fuse_ios_reset(1) }

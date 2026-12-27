@@ -50,4 +50,4 @@ shot split 270 --landscape
 shot bottom 270 --landscape -overPicture YES
 shot top 270 --landscape -overPicture YES -keyboardOnTop YES
 shot full 270 --landscape -overPicture YES -keyboardOnTop YES \
-  -fullScreen YES -showJoystick YES -keyStrength 0
+  -fullScreen YES -showJoystick YES -keyOpacity 0.05

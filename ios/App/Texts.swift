@@ -42,9 +42,6 @@ private let texts: [String: String] = [
   "Keyboard over the picture (landscape)":
     "Billentyűzet a képen (fekvő módban)",
   "Strength of the keys": "Gombok erőssége",
-  "Faint": "Halvány",
-  "Medium": "Közepes",
-  "Strong": "Erős",
   "Keyboard to the top": "Billentyűzet felülre",
   "Keyboard to the bottom": "Billentyűzet alulra",
   "Full screen": "Teljes képernyő",

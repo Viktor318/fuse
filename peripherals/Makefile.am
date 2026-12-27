@@ -48,6 +48,7 @@ libfuse_la_SOURCES += \
                 peripherals/disk/disciple.c \
                 peripherals/disk/disk.c \
                 peripherals/disk/drive.c \
+                peripherals/disk/snapshot-media.c \
                 peripherals/disk/fdd.c \
                 peripherals/disk/opus.c \
                 peripherals/disk/plusd.c \
@@ -105,6 +106,7 @@ noinst_HEADERS += \
                   peripherals/disk/disciple.h \
                   peripherals/disk/disk.h \
                   peripherals/disk/drive.h \
+                  peripherals/disk/snapshot-media.h \
                   peripherals/disk/fdd.h \
                   peripherals/disk/opus.h \
                   peripherals/disk/plusd.h \

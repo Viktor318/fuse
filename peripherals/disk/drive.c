@@ -256,6 +256,12 @@ drive_save_authorized( const disk_drive_info_t *drive, const char *path )
 }
 
 int
+disk_drive_save_snapshot( const disk_drive_info_t *drive, const char *path )
+{
+  return drive_save_authorized( drive, path );
+}
+
+int
 disk_drive_save( fuse_disk_controller controller, int which, int saveas )
 {
   disk_drive_info_t *drive;

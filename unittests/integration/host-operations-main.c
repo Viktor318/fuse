@@ -658,7 +658,8 @@ host_operations_test( int argc, char **argv )
                    !strcmp( argv[1], "legacy-tape-recording-internal" ) ||
                    !strcmp( argv[1], "tape-info" );
   provider.custom = !strcmp( argv[1], "open-custom" );
-  provider.synthetic_beta = !strcmp( argv[1], "disk-save-beta" );
+  provider.synthetic_beta = !strcmp( argv[1], "disk-save-beta" ) ||
+                            !strcmp( argv[1], "disk-snapshot" );
   provider.synthetic_buttons = !strcmp( argv[1], "machine-buttons" ) ||
                                !strcmp( argv[1], "machine-button-fixture" );
   assert( fuse_host_release_all() == FUSE_HOST_OPERATION_NOT_READY );
@@ -816,6 +817,8 @@ host_operations_test( int argc, char **argv )
     assert( resets > 1 );
   } else if( !strcmp( argv[1], "record-rzx-restore" ) ) {
     check_rzx_recording_restore();
+  } else if( !strcmp( argv[1], "disk-snapshot" ) ) {
+    check_disk_snapshots();
   } else if( !strcmp( argv[1], "record-rzx-media" ) ) {
     check_rzx_media();
   } else if( !strcmp( argv[1], "record-rzx" ) ) {

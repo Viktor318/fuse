@@ -121,6 +121,7 @@ const char *fdd_strerror( int error );
 int fdd_init( fdd_t *d, fdd_type_t type, const fdd_params_t *dt, int reinit );
 /* load the given disk into the fdd. if upsidedown = 1, floppy upsidedown in drive :) */
 int fdd_load( fdd_t *d, int upsidedown );
+int fdd_validate_image( const fdd_t *d, const disk_t *disk );
 /* unload the disk from fdd */
 void fdd_unload( fdd_t *d );
 /* set fdd head */

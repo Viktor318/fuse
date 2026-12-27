@@ -460,7 +460,8 @@ plusd_from_snapshot( libspectrum_snap *snap )
 
   plusd_fdc->direction = libspectrum_snap_plusd_direction( snap );
 
-  plusd_cr_write ( 0x00e3, libspectrum_snap_plusd_status ( snap ) );
+  /* Saved status is not a command; in-flight commands are not resumed. */
+  plusd_fdc->status_register = libspectrum_snap_plusd_status( snap ) & ~WD_FDC_SR_BUSY;
   plusd_tr_write ( 0x00eb, libspectrum_snap_plusd_track  ( snap ) );
   plusd_sec_write( 0x00f3, libspectrum_snap_plusd_sector ( snap ) );
   plusd_dr_write ( 0x00fb, libspectrum_snap_plusd_data   ( snap ) );
@@ -471,6 +472,12 @@ plusd_from_snapshot( libspectrum_snap *snap )
   } else {
     plusd_unpage();
   }
+}
+
+int
+plusd_snapshot_disk_busy( void )
+{
+  return plusd_fdc && plusd_fdc->state != WD_FDC_STATE_NONE;
 }
 
 static void

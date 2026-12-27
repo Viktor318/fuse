@@ -104,11 +104,12 @@ rzx_add_snap( libspectrum_rzx *to_rzx, int automatic, rzx_capture_mode mode )
   /* The founding state must stand alone. Checkpoints describe machine state,
      not historical copies of mounted media. This policy is independent of
      the ordinary snapshot-save preference. */
-  if( !error && mode == RZX_CAPTURE_FOUNDING ) {
-    error = tape_snapshot_capture( snap, &flags );
+  if( !error ) {
+    error = snapshot_capture_media( snap, &flags,
+      mode == RZX_CAPTURE_FOUNDING ? SNAPSHOT_MEDIA_ALL : 0 );
     if( error )
       ui_error( UI_ERROR_ERROR,
-                "Unable to include the tape in the initial snapshot; recording was not started" );
+                "Unable to include media in the initial snapshot; recording was not started" );
   }
   if( error ) {
     libspectrum_snap_free( snap );

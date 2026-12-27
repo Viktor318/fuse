@@ -35,6 +35,8 @@
 #include "machines/specplus3.h"
 #include "module.h"
 #include "peripherals/joystick.h"
+#include "peripherals/disk/snapshot-media.h"
+#include "peripherals/disk/fdd.h"
 #include "pokefinder/pokemem.h"
 #include "rzx.h"
 #include "settings.h"
@@ -158,14 +160,16 @@ snapshot_restore( libspectrum_snap *snap, const joystick_type_t *outputs )
 /* All questions and image validation precede this destructive restore. */
 static int
 snapshot_commit_restore( libspectrum_snap *snap, const joystick_type_t *outputs,
-                         libspectrum_tape **prepared )
+                         libspectrum_tape **prepared, disk_snapshot *disks )
 {
   int error;
 
   if( tape_recording ) {
     error = tape_record_stop(); if( error ) return error;
   }
+  disk_snapshot_preserve( disks );
   error = snapshot_restore( snap, outputs );
+  if( !error ) error = disk_snapshot_commit( disks );
   if( !error && *prepared ) {
     error = tape_snapshot_install( *prepared );
     if( !error ) *prepared = NULL;
@@ -177,10 +181,15 @@ int
 snapshot_copy_from( libspectrum_snap *snap )
 {
   libspectrum_tape *prepared = NULL;
+  disk_snapshot *disks = NULL;
   char *filename;
   int error = tape_snapshot_prepare( snap, &prepared );
 
-  if( error ) return error;
+  if( !error ) error = disk_snapshot_prepare( snap, &disks );
+  if( error ) {
+    if( prepared ) libspectrum_tape_free( prepared );
+    return error;
+  }
   if( prepared && ( tape_modified || tape_recording ) ) {
     if( ui_query( "The snapshot contains a tape.\nKeep the current modified tape?" ) ) {
       libspectrum_tape_free( prepared );
@@ -200,7 +209,9 @@ snapshot_copy_from( libspectrum_snap *snap )
       }
     }
   }
-  if( !error ) error = snapshot_commit_restore( snap, NULL, &prepared );
+  if( !error ) error = disk_snapshot_confirm( disks );
+  if( !error ) error = snapshot_commit_restore( snap, NULL, &prepared, disks );
+  disk_snapshot_free( disks );
   if( prepared ) libspectrum_tape_free( prepared );
   return error;
 }
@@ -211,6 +222,9 @@ snapshot_copy_from( libspectrum_snap *snap )
 static struct {
   libspectrum_snap *snap;
   libspectrum_tape *tape;
+  disk_snapshot *disks;
+  size_t disk_index;
+  int disk_save_target;
   int tape_decided;
   fuse_open_question question;
   char *filename;
@@ -231,6 +245,10 @@ snapshot_cancel_pending( void )
   libspectrum_free( pending_snapshot.filename );
   if( pending_snapshot.tape ) libspectrum_tape_free( pending_snapshot.tape );
   pending_snapshot.tape = NULL;
+  disk_snapshot_free( pending_snapshot.disks );
+  pending_snapshot.disks = NULL;
+  pending_snapshot.disk_index = 0;
+  pending_snapshot.disk_save_target = 0;
   pending_snapshot.tape_decided = 0;
   pending_snapshot.question = FUSE_OPEN_NO_QUESTION;
   pending_snapshot.snap = NULL;
@@ -267,6 +285,7 @@ snapshot_next_joystick( fuse_open_request *request )
 static int
 snapshot_continue_restore( fuse_open_request *request )
 {
+  const disk_drive_info_t *drive;
   snapshot_next_joystick( request );
   if( request->id ) return 0;
   if( pending_snapshot.tape && !pending_snapshot.tape_decided &&
@@ -277,9 +296,21 @@ snapshot_continue_restore( fuse_open_request *request )
     request->question = pending_snapshot.question = FUSE_OPEN_REPLACE_SNAPSHOT_TAPE;
     return 0;
   }
+  drive = disk_snapshot_next( pending_snapshot.disks, &pending_snapshot.disk_index );
+  if( drive ) {
+    request->id = pending_snapshot.id =
+      fuse_engine_request_decision( FUSE_DECISION_SNAPSHOT );
+    if( !request->id ) return 1;
+    request->question = pending_snapshot.question = FUSE_OPEN_REPLACE_SNAPSHOT_DISK;
+    request->detail.floppy.controller = drive->controller_index;
+    request->detail.floppy.slot = drive->drive_index;
+    request->detail.floppy.has_save_target = pending_snapshot.disk_save_target =
+      !!drive->fdd->disk.filename;
+    return 0;
+  }
   return snapshot_commit_restore( pending_snapshot.snap,
                                    pending_snapshot.outputs,
-                                   &pending_snapshot.tape );
+                                   &pending_snapshot.tape, pending_snapshot.disks );
 }
 
 static int
@@ -287,7 +318,10 @@ snapshot_stage_restore( fuse_open_request *request )
 {
   int error = tape_snapshot_prepare( pending_snapshot.snap,
                                       &pending_snapshot.tape );
+  if( !error ) error = disk_snapshot_prepare( pending_snapshot.snap,
+                                               &pending_snapshot.disks );
   if( error ) return error;
+  pending_snapshot.disk_index = 0;
   pending_snapshot.index = 0;
   pending_snapshot.outputs[0] = settings_current.joystick_1_output;
   pending_snapshot.outputs[1] = settings_current.joystick_2_output;
@@ -495,6 +529,44 @@ fuse_host_answer_snapshot_tape( fuse_media_decision_id id,
   return result;
 }
 
+fuse_host_operation_result
+fuse_host_answer_snapshot_disk( fuse_media_decision_id id,
+                                fuse_media_decision_choice choice,
+                                const char *filename, fuse_open_request *next )
+{
+  fuse_host_operation_result result;
+  int error = 0;
+
+  if( !next ) return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
+  *next = (fuse_open_request){ 0 };
+  result = fuse_engine_check_operation();
+  if( result != FUSE_HOST_OPERATION_OK ) return result;
+  if( !snapshot_decision_matches( id ) ||
+      pending_snapshot.question != FUSE_OPEN_REPLACE_SNAPSHOT_DISK )
+    return FUSE_HOST_OPERATION_STALE;
+  if( choice == FUSE_MEDIA_DECISION_KEEP ) {
+    if( filename ) return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
+  } else {
+    result = fuse_engine_validate_decision( FUSE_DECISION_SNAPSHOT, id, choice,
+                                            filename, !pending_snapshot.disk_save_target );
+    if( result != FUSE_HOST_OPERATION_OK ) return result;
+  }
+  fuse_engine_begin_operation();
+  fuse_engine_retire_decision( FUSE_DECISION_SNAPSHOT );
+  if( choice == FUSE_MEDIA_DECISION_CANCEL ) error = 1;
+  else if( choice == FUSE_MEDIA_DECISION_SAVE )
+    error = disk_snapshot_save( pending_snapshot.disks, pending_snapshot.disk_index,
+                                filename );
+  else if( choice == FUSE_MEDIA_DECISION_KEEP )
+    disk_snapshot_keep( pending_snapshot.disks, pending_snapshot.disk_index );
+  pending_snapshot.disk_index++;
+  if( !error ) error = snapshot_continue_restore( next );
+  result = snapshot_finish_answer( next, error );
+  if( choice == FUSE_MEDIA_DECISION_CANCEL ) result = FUSE_HOST_OPERATION_CANCELLED;
+  fuse_engine_end_operation();
+  return result;
+}
+
 void
 snapshot_report_loss( int flags )
 {
@@ -509,6 +581,25 @@ snapshot_report_loss( int flags )
       "Some information has been lost in conversion; the snapshot may not work"
     );
   }
+}
+
+int
+snapshot_capture_media( libspectrum_snap *snap, int *flags, int media )
+{
+  int error = 0;
+  *flags |= disk_snapshot_loss( snap );
+  if( media & SNAPSHOT_MEDIA_DISKS ) error = disk_snapshot_capture( snap, flags );
+  if( !error && ( media & SNAPSHOT_MEDIA_TAPE ) )
+    error = tape_snapshot_capture( snap, flags );
+  if( error ) {
+    disk_snapshot_clear( snap );
+    libspectrum_free( libspectrum_snap_tape_data( snap ) );
+    libspectrum_snap_set_tape_data( snap, NULL );
+    libspectrum_snap_set_tape_length( snap, 0 );
+    libspectrum_snap_set_tape_format( snap, LIBSPECTRUM_ID_UNKNOWN );
+    libspectrum_snap_set_tape_block( snap, 0 );
+  }
+  return error;
 }
 
 static int
@@ -555,8 +646,9 @@ snapshot_request_save( const char *filename, fuse_open_request *request )
   snap = libspectrum_snap_alloc();
   error = snapshot_copy_to( snap );
   if( error ) { libspectrum_snap_free( snap ); return error; }
-  if( settings_current.snapshot_include_tape )
-    error = tape_snapshot_capture( snap, &flags );
+  error = snapshot_capture_media( snap, &flags,
+    ( settings_current.snapshot_include_tape ? SNAPSHOT_MEDIA_TAPE : 0 ) |
+    ( settings_current.snapshot_include_disks ? SNAPSHOT_MEDIA_DISKS : 0 ) );
   if( error == LIBSPECTRUM_ERROR_INVALID || error == LIBSPECTRUM_ERROR_LIMIT ) {
     pending_snapshot_save.snap = snap;
     pending_snapshot_save.filename = utils_safe_strdup( filename );
@@ -565,7 +657,8 @@ snapshot_request_save( const char *filename, fuse_open_request *request )
     request->id = pending_snapshot_save.id =
       fuse_engine_request_decision( FUSE_DECISION_SNAPSHOT_SAVE );
     if( !request->id ) { snapshot_cancel_save(); return 1; }
-    request->question = FUSE_OPEN_SAVE_SNAPSHOT_WITHOUT_TAPE;
+    request->question = settings_current.snapshot_include_disks ?
+      FUSE_OPEN_SAVE_SNAPSHOT_WITHOUT_MEDIA : FUSE_OPEN_SAVE_SNAPSHOT_WITHOUT_TAPE;
     return 0;
   }
   if( !error ) error = snapshot_write_captured( filename, snap, format, flags );
@@ -588,14 +681,16 @@ snapshot_write( const char *filename )
   fuse_open_request request;
   int error = snapshot_request_save( filename, &request );
   if( !request.id ) return error;
-  if( ui_query( "The tape cannot be included in this snapshot.\nSave without the tape?" ) )
+  if( ui_query( request.question == FUSE_OPEN_SAVE_SNAPSHOT_WITHOUT_TAPE ?
+                "The tape cannot be included in this snapshot.\nSave without the tape?" :
+                "Requested media cannot be included in this snapshot.\nSave without media?" ) )
     return snapshot_finish_save();
   snapshot_cancel_save();
   return 1;
 }
 
 fuse_host_operation_result
-fuse_host_answer_snapshot_save( fuse_media_decision_id id, int save_without_tape )
+fuse_host_answer_snapshot_save( fuse_media_decision_id id, int save_without_media )
 {
   fuse_host_operation_result result = fuse_engine_check_operation();
   int error;
@@ -604,10 +699,10 @@ fuse_host_answer_snapshot_save( fuse_media_decision_id id, int save_without_tape
   if( !id || id != pending_snapshot_save.id ||
       fuse_engine_pending_decision() != FUSE_DECISION_SNAPSHOT_SAVE )
     return FUSE_HOST_OPERATION_STALE;
-  if( save_without_tape != 0 && save_without_tape != 1 )
+  if( save_without_media != 0 && save_without_media != 1 )
     return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
   fuse_engine_begin_operation();
-  if( save_without_tape ) {
+  if( save_without_media ) {
     fuse_emulation_pause();
     error = snapshot_finish_save();
     fuse_emulation_unpause();

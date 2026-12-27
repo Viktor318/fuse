@@ -579,6 +579,19 @@ stopped; autoload is not triggered. A snapshot without embedded tape data
 leaves the mounted tape in place. The legacy UI offers keep/save/discard/cancel
 through its existing questions for modified tapes.
 
+Embedded Beta Disk, +D and Opus images are decoded and checked against configured
+hardware before any media or machine state is replaced. All drives are staged
+together. Dirty disks return `FUSE_OPEN_REPLACE_SNAPSHOT_DISK` after joystick and
+tape questions; `detail.floppy` identifies the controller and zero-based slot.
+Reply with `fuse_host_answer_snapshot_disk()` using SAVE, DISCARD, KEEP or CANCEL.
+SAVE accepts NULL for an existing target; otherwise it requires a chosen path.
+A reply may return the next drive question with a fresh ID. Cancellation or save
+failure abandons the restore without replacing any disk, although already
+requested saves remain saved. A missing image, or KEEP, retains the current
+medium, write protection and cylinder across controller reset. Installed images
+are clean and have no host save target. Loading requires the matching controller
+in the snapshot and an enabled configured drive; it does not silently add drives.
+
 Host Open of an RZX also returns snapshot questions for its initial snapshot.
 If the recording needs an external snapshot, Open returns
 `FUSE_OPEN_RZX_EXTERNAL_SNAPSHOT`; reply with a chosen filename or NULL to
@@ -605,12 +618,13 @@ rollback generation, selects a versioned point, continues the saved recording
 and reopens the finalised result.
 
 When an initial snapshot is embedded, it includes the current tape contents and
-block position independently of `snapshot_include_tape`. Capture does not clear
+block position and Beta/+D/Opus disk contents independently of
+`snapshot_include_tape` and `snapshot_include_disks`. Capture does not clear
 unsaved changes or stop the tape. Unrepresentable in-progress state produces
-information-loss diagnostics. If tape export fails, recording does not start;
+information-loss diagnostics. If media export fails, recording does not start;
 media is never silently omitted. Choosing no initial snapshot skips this capture.
 Manual, automatic and final checkpoints remain media-free even when ordinary
-snapshot tape inclusion is enabled. Finalisation retains the founding image.
+snapshot media inclusion is enabled. Finalisation retains the founding image.
 
 `fuse_host_record_rzx_from_snapshot()` starts from a chosen snapshot;
 `fuse_host_continue_rzx_recording()` restores the final snapshot of a chosen
@@ -699,13 +713,26 @@ not clear the tape's modified status or stop playback/recording. Capture and
 format information-loss flags are combined; in-progress tape operations report
 major loss. RZX and internal checkpoint captures do not use this preference.
 
-The original `fuse_host_save_snapshot_file()` returns MEDIA_ERROR if the requested
-tape cannot be represented, without asking a linked UI or saving an incomplete
+The separate `snapshot_include_disks` preference defaults to one, since mounted
+disks are commonly needed for subsequent loads and controller operations. It
+captures current Beta Disk, +D and Opus contents, including unsaved edits, plus
+cylinders and write protection. Beta uses raw-track UDI; +D uses MGT/IMG and Opus
+uses OPD. Export does not modify mounted disks or use temporary files. Sector
+formats are accepted only if a round trip preserves the tracks; unsupported
+layouts or weak data are not silently flattened. Active controller commands and
+flipped disks report major loss; motor activity alone does not. Omission by the
+chosen snapshot format reports minor loss. +3, Microdrive and IDE are not covered
+by this preference.
+
+The original `fuse_host_save_snapshot_file()` returns MEDIA_ERROR if requested
+media cannot be represented, without asking a linked UI or saving an incomplete
 snapshot. Hosts that want an omission decision can instead call
-`fuse_host_request_snapshot_save(path, &request)`. Unsupported tape export returns
-NEEDS_DECISION with `FUSE_OPEN_SAVE_SNAPSHOT_WITHOUT_TAPE`. Execution is parked
-and the captured machine state and chosen path are retained. Reply through
-`fuse_host_answer_snapshot_save(id, 1)` to save without tape, or pass zero to
+`fuse_host_request_snapshot_save(path, &request)`. Unsupported export returns
+NEEDS_DECISION with `FUSE_OPEN_SAVE_SNAPSHOT_WITHOUT_TAPE` for tape-only capture,
+or `FUSE_OPEN_SAVE_SNAPSHOT_WITHOUT_MEDIA` when disk inclusion was requested.
+Execution is parked and the captured machine state and chosen path are retained.
+Reply through `fuse_host_answer_snapshot_save(id, 1)` to save without requested
+media, or pass zero to
 cancel. A valid reply consumes the ID, including on write failure. Cancellation
 does not touch the target file. Corrupt data and other codec errors fail directly,
 without an omission question. The legacy UI offers the same omit/cancel choice.

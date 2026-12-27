@@ -231,16 +231,29 @@ id_seek( disk_t *d, int sector )
   return 0;
 }
 
+typedef struct disk_output {
+  compat_fd file;
+  libspectrum_buffer *buffer;
+} disk_output;
+
 /* seclen 00 -> 128, 01 -> 256 ... byte */
 static size_t
-disk_file_write( const void *data, size_t size, size_t count, compat_fd file )
+disk_file_write( const void *data, size_t size, size_t count, disk_output *file )
 {
   if( !size || !count || size > SIZE_MAX / count ) return 0;
-  return compat_file_write( file, data, size * count ) ? 0 : count;
+  if( file->buffer ) {
+    size_t length = size * count;
+    if( length > 64 * 1024 * 1024 ||
+        libspectrum_buffer_get_data_size( file->buffer ) > 64 * 1024 * 1024 - length )
+      return 0;
+    libspectrum_buffer_write( file->buffer, data, length );
+    return count;
+  }
+  return compat_file_write( file->file, data, size * count ) ? 0 : count;
 }
 
 static int
-data_write_file( disk_t *d, compat_fd file, int seclen )
+data_write_file( disk_t *d, disk_output *file, int seclen )
 {
   int len = 0x80 << seclen;
   if( disk_file_write( &d->track[ d->i ], len, 1, file ) != 1 )
@@ -249,7 +262,7 @@ data_write_file( disk_t *d, compat_fd file, int seclen )
 }
 
 static int
-savetrack( disk_t *d, compat_fd file, int head, int track,
+savetrack( disk_t *d, disk_output *file, int head, int track,
 	    int sector_base, int sectors, int seclen )
 {
   int s;
@@ -271,7 +284,7 @@ savetrack( disk_t *d, compat_fd file, int head, int track,
 }
 
 static int
-saverawtrack( disk_t *d, compat_fd file, int head, int track  )
+saverawtrack( disk_t *d, disk_output *file, int head, int track  )
 {
   int h, t, s, seclen;
   int del;
@@ -2460,13 +2473,13 @@ disk_update_tlens( disk_t *d )
  * if preindex != 0 we generate preindex gap if needed
  */
 static int
-disk_open_buffer( disk_t *d, const utils_file *file, int preindex )
+disk_open_buffer( disk_t *d, const utils_file *file, int preindex, int embedded )
 {
   buffer_t buffer;
   const char *filename = file->filename;
   libspectrum_id_t type;
 
-  d->wrprot = !compat_file_writable( filename );
+  d->wrprot = embedded ? 0 : !compat_file_writable( filename );
 
   buffer.file = *file;              /* borrowed: never close this buffer */
   buffer.index = 0;
@@ -2540,11 +2553,34 @@ fuse_exiting = 1;
   }
   d->dirty = 0;
   update_tracks_mode( d );
-  d->filename = utils_safe_strdup( filename );
+  d->filename = embedded ? NULL : utils_safe_strdup( filename );
 #ifdef CPC_DEBUG_EXIT
 fuse_exiting = 1;
 #endif
   return d->status = DISK_OK;
+}
+
+int
+disk_read_buffer( disk_t *d, const libspectrum_byte *data, size_t length,
+                  libspectrum_id_t format )
+{
+  utils_file file;
+  char label[] = "snapshot disk";
+  int error;
+
+  if( !data || !length ) return d->status = DISK_OPEN;
+  if( length > 64 * 1024 * 1024 ) return d->status = DISK_GEOM;
+  utils_file_init( &file, NULL );
+  file.filename = label;
+  /* Some legacy decoders annotate their input (notably CPC track headers). */
+  file.buffer = libspectrum_new( libspectrum_byte, length );
+  if( !file.buffer ) return d->status = DISK_MEM;
+  memcpy( file.buffer, data, length );
+  file.length = length;
+  file.type = format;
+  error = disk_open_buffer( d, &file, 0, 1 );
+  libspectrum_free( file.buffer );
+  return error;
 }
 
 static int
@@ -2555,7 +2591,7 @@ disk_open2( disk_t *d, const char *filename, int preindex )
 
   utils_file_init( &file, filename );
   if( utils_file_read( &file ) ) return d->status = DISK_OPEN;
-  error = disk_open_buffer( d, &file, preindex );
+  error = disk_open_buffer( d, &file, preindex, 0 );
   utils_file_free( &file );
   return error;
 }
@@ -2623,7 +2659,7 @@ static int
 disk_open_initial( disk_t *d, const char *filename, int preindex,
                    const utils_file *file )
 {
-  if( file ) return disk_open_buffer( d, file, preindex );
+  if( file ) return disk_open_buffer( d, file, preindex, 0 );
   return disk_open2( d, filename, preindex );
 }
 
@@ -2753,7 +2789,7 @@ disk_open_internal( disk_t *d, const char *filename, int preindex,
 /*--------------------- start of write section ----------------*/
 
 static int
-write_udi( compat_fd file, disk_t *d )
+write_udi( disk_output *file, disk_t *d )
 {
   int i, j, error;
   size_t len;
@@ -2831,7 +2867,7 @@ write_udi( compat_fd file, disk_t *d )
 }
 
 static int
-write_img_mgt_opd( compat_fd file, disk_t *d )
+write_img_mgt_opd( disk_output *file, disk_t *d )
 {
   int i, j, sbase, sectors, seclen, mfm, cyl;
 
@@ -2864,7 +2900,7 @@ write_img_mgt_opd( compat_fd file, disk_t *d )
 }
 
 static int
-write_d40_d80( compat_fd file, disk_t *d )
+write_d40_d80( disk_output *file, disk_t *d )
 {
   int i, j, sbase, sectors, seclen, mfm, cyl;
 
@@ -2888,7 +2924,7 @@ write_d40_d80( compat_fd file, disk_t *d )
 }
 
 static int
-write_trd( compat_fd file, disk_t *d )
+write_trd( disk_output *file, disk_t *d )
 {
   int i, j, sbase, sectors, seclen, mfm, cyl;
 
@@ -2907,7 +2943,7 @@ write_trd( compat_fd file, disk_t *d )
 }
 
 static int
-write_sad( compat_fd file, disk_t *d )
+write_sad( disk_output *file, disk_t *d )
 {
   int i, j, sbase, sectors, seclen, mfm, cyl;
 
@@ -2933,7 +2969,7 @@ write_sad( compat_fd file, disk_t *d )
 }
 
 static int
-write_fdi( compat_fd file, disk_t *d )
+write_fdi( disk_output *file, disk_t *d )
 {
   int i, j, k, sbase, sectors, seclen, mfm, del;
   int h, t, s, b;
@@ -3021,7 +3057,7 @@ write_fdi( compat_fd file, disk_t *d )
 }
 
 static int
-write_cpc( compat_fd file, disk_t *d )
+write_cpc( disk_output *file, disk_t *d )
 {
   int i, j, k, sbase, sectors, seclen, mfm, cyl;
   int h, t, s, b;
@@ -3087,7 +3123,7 @@ write_cpc( compat_fd file, disk_t *d )
 }
 
 static int
-write_scl( compat_fd file, disk_t *d )
+write_scl( disk_output *file, disk_t *d )
 {
   int i, j, k, l, t, s, sbase, sectors, seclen, mfm, del, cyl;
   int entries;
@@ -3200,7 +3236,7 @@ write_scl( compat_fd file, disk_t *d )
 }
 
 static int
-disk_log_printf( compat_fd file, const char *format, ... )
+disk_log_printf( disk_output *file, const char *format, ... )
 {
   unsigned char line[128];
   va_list args;
@@ -3210,11 +3246,11 @@ disk_log_printf( compat_fd file, const char *format, ... )
   length = vsnprintf( (char *)line, sizeof( line ), format, args );
   va_end( args );
   if( length < 0 || (size_t)length >= sizeof( line ) ) return 1;
-  return compat_file_write( file, line, (size_t)length );
+  return length && disk_file_write( line, length, 1, file ) != 1;
 }
 
 static int
-write_log( compat_fd file, disk_t *d )
+write_log( disk_output *file, disk_t *d )
 {
   int i, j, k, del, rev;
   int h, t, s, b;
@@ -3308,12 +3344,13 @@ write_failed:
 int
 disk_write( disk_t *d, const char *filename )
 {
-  compat_fd file;
+  disk_output output = { 0 };
+  disk_output *file = &output;
   const char *ext;
   size_t namelen;
   disk_position_context_t context;
 
-  if( ( file = compat_file_open( filename, COMPAT_FILE_WRITE ) ) == NULL )
+  if( ( file->file = compat_file_open( filename, COMPAT_FILE_WRITE ) ) == NULL )
     return d->status = DISK_WRFILE;
 
   namelen = strlen( filename );
@@ -3396,12 +3433,85 @@ disk_write( disk_t *d, const char *filename )
   position_context_restore( d, &context );
 
   if( d->status != DISK_OK ) {
-    compat_file_close( file );
+    compat_file_close( file->file );
     return d->status;
   }
 
-  if( compat_file_close( file ) )
+  if( compat_file_close( file->file ) )
     return d->status = DISK_WRFILE;
 
   return d->status = DISK_OK;
+}
+
+static int
+disk_same_tracks( const disk_t *a, const disk_t *b )
+{
+  int i;
+  if( a->sides != b->sides || a->cylinders != b->cylinders ||
+      ( a->density == DISK_HD ) != ( b->density == DISK_HD ) ) return 0;
+  for( i = 0; i < a->sides * a->cylinders; i++ ) {
+    const libspectrum_byte *x = a->data + i * a->tlen;
+    const libspectrum_byte *y = b->data + i * b->tlen;
+    size_t bpt = x[0] + 256 * x[1];
+    size_t size = bpt + 3 * DISK_CLEN( bpt );
+    if( bpt != (size_t)( y[0] + 256 * y[1] ) ||
+        size + 3 > (size_t)a->tlen || size + 3 > (size_t)b->tlen ||
+        memcmp( x + 3, y + 3, size ) ) return 0;
+  }
+  return 1;
+}
+
+int
+disk_export_buffer( const disk_t *source, disk_type_t type,
+                    libspectrum_byte **data, size_t *length )
+{
+  disk_t copy, decoded = { 0 };
+  disk_output out = { 0 };
+  libspectrum_id_t format;
+  size_t size, tracks;
+  int error;
+
+  *data = NULL; *length = 0;
+  if( !source->data || source->sides < 1 || source->sides > 2 ||
+      source->cylinders < 1 || source->tlen < 4 ) return DISK_GEOM;
+  tracks = (size_t)source->sides * source->cylinders;
+  if( tracks > ( 64 * 1024 * 1024 ) / (size_t)source->tlen ) return DISK_GEOM;
+  size = tracks * source->tlen;
+  copy = *source;
+  copy.filename = NULL;
+  copy.data = libspectrum_new( libspectrum_byte, size );
+  memcpy( copy.data, source->data, size );
+  copy.type = type;
+  DISK_SET_TRACK_IDX( (&copy), 0 );
+  copy.i = 0;
+  out.buffer = libspectrum_buffer_alloc();
+  update_tracks_mode( &copy );
+  switch( type ) {
+  case DISK_UDI:
+    format = LIBSPECTRUM_ID_DISK_UDI;
+    error = write_udi( &out, &copy ); break;
+  case DISK_MGT:
+  case DISK_IMG:
+  case DISK_OPD:
+    format = type == DISK_MGT ? LIBSPECTRUM_ID_DISK_MGT :
+             type == DISK_IMG ? LIBSPECTRUM_ID_DISK_IMG : LIBSPECTRUM_ID_DISK_OPD;
+    error = write_img_mgt_opd( &out, &copy ); break;
+  default:
+    error = DISK_UNSUP; goto done;
+  }
+  if( error ) goto done;
+  error = disk_read_buffer( &decoded, libspectrum_buffer_get_data( out.buffer ),
+    libspectrum_buffer_get_data_size( out.buffer ), format );
+  if( error ) goto done;
+  /* Sector formats cannot represent arbitrary track layout, deleted marks,
+     weak data or extra cylinders. Do not silently normalise those away. */
+  if( !disk_same_tracks( source, &decoded ) ) { error = DISK_GEOM; goto done; }
+  *length = libspectrum_buffer_get_data_size( out.buffer );
+  *data = libspectrum_new( libspectrum_byte, *length );
+  memcpy( *data, libspectrum_buffer_get_data( out.buffer ), *length );
+ done:
+  disk_close( &decoded );
+  disk_close( &copy );
+  libspectrum_buffer_free( out.buffer );
+  return error;
 }

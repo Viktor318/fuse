@@ -704,6 +704,13 @@ open_demo( const char *filename, const char *movie_target,
                                                 FUSE_MEDIA_DECISION_KEEP, NULL,
                                                 &request );
       break;
+    case FUSE_OPEN_REPLACE_SNAPSHOT_DISK:
+      printf( "host: snapshot contains floppy controller=%d slot=%d; keep current disk\n",
+              (int)request.detail.floppy.controller, request.detail.floppy.slot );
+      result = fuse_host_answer_snapshot_disk( request.id,
+                                                FUSE_MEDIA_DECISION_KEEP, NULL,
+                                                &request );
+      break;
     case FUSE_OPEN_MAP_JOYSTICK:
       printf( "host: snapshot joystick %s; %s\n",
               libspectrum_joystick_name( request.detail.joystick.type ),

@@ -37,5 +37,9 @@ int snapshot_copy_from( libspectrum_snap *snap );
 int snapshot_write( const char *filename );
 int snapshot_copy_to( libspectrum_snap *snap );
 void snapshot_report_loss( int flags );
+enum snapshot_media_capture {
+  SNAPSHOT_MEDIA_TAPE = 1, SNAPSHOT_MEDIA_DISKS = 2, SNAPSHOT_MEDIA_ALL = 3
+};
+int snapshot_capture_media( libspectrum_snap *snap, int *flags, int media );
 
 #endif

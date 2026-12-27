@@ -36,7 +36,8 @@ check_snapshot_diagnostic( void *context, fuse_diagnostic_level level,
 static int
 decline_omission( const char *message )
 {
-  assert( strstr( message, "Save without the tape" ) );
+  assert( strstr( message, settings_current.snapshot_include_disks ?
+                  "Save without media" : "Save without the tape" ) );
   return 0;
 }
 
@@ -134,7 +135,8 @@ check_capture_omission( void )
   assert( !fopen( "omit.szx", "rb" ) );
   assert( fuse_host_request_snapshot_save( "omit.szx", &request ) ==
           FUSE_HOST_OPERATION_NEEDS_DECISION );
-  assert( request.question == FUSE_OPEN_SAVE_SNAPSHOT_WITHOUT_TAPE );
+  assert( request.question == ( settings_current.snapshot_include_disks ?
+    FUSE_OPEN_SAVE_SNAPSHOT_WITHOUT_MEDIA : FUSE_OPEN_SAVE_SNAPSHOT_WITHOUT_TAPE ) );
   id = request.id;
   assert( fuse_run_frame() == FUSE_RUN_NEEDS_DECISION );
   assert( fuse_host_save_snapshot_file( "busy.szx" ) == FUSE_HOST_OPERATION_BUSY );

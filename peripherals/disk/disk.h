@@ -167,6 +167,13 @@ int disk_merge_sides( disk_t *d, disk_t *d1, disk_t *d2, int autofill );
    UDI.
 */
 int disk_write( disk_t *d, const char *filename );
+/* Snapshot IO: no filesystem access or mutation of the mounted disk.
+   Read requires an empty disk. Export returns owned bytes, freed with
+   libspectrum_free; unsupported/lossy representations return DISK_GEOM. */
+int disk_read_buffer( disk_t *d, const libspectrum_byte *data, size_t length,
+                      libspectrum_id_t format );
+int disk_export_buffer( const disk_t *d, disk_type_t type,
+                        libspectrum_byte **data, size_t *length );
 /* format disk to plus3 accept for formatting
 */
 int disk_preformat( disk_t *d );

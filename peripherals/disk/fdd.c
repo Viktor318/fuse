@@ -261,16 +261,21 @@ fdd_select( fdd_t *d, int select )
 }
 
 
+int
+fdd_validate_image( const fdd_t *d, const disk_t *disk )
+{
+  if( d->type == FDD_TYPE_NONE ) return FDD_NONE;
+  if( disk->sides < 0 || disk->sides > 2 ||
+      disk->cylinders < 0 || disk->cylinders > FDD_MAX_TRACK ) return FDD_GEOM;
+  return FDD_OK;
+}
+
 /* load a disk into fdd */
 int
 fdd_load( fdd_t *d, int upsidedown )
 {
-  if( d->type == FDD_TYPE_NONE )
-    return d->status = FDD_NONE;
-
-  if( d->disk.sides < 0 || d->disk.sides > 2 ||
-      d->disk.cylinders < 0 || d->disk.cylinders > FDD_MAX_TRACK )
-    return d->status = FDD_GEOM;
+  int error = fdd_validate_image( d, &d->disk );
+  if( error ) return d->status = error;
 
   if( d->auto_geom )
     d->fdd_heads = d->disk.sides;		/* 1 or 2 */

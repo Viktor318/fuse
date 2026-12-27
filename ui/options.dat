@@ -81,6 +81,7 @@ Checkbox, (D)etect loaders, detect_loader, INPUT_KEY_d
 Checkbox, (F)astloading, fastload, INPUT_KEY_f
 Checkbox, Use (t)ape traps, tape_traps, INPUT_KEY_t
 Checkbox, (I)nclude tape in snapshots, snapshot_include_tape, INPUT_KEY_i
+Checkbox, Include supported disks in (s)napshots, snapshot_include_disks, INPUT_KEY_s
 Checkbox, Accelerate l(o)aders, accelerate_loader, INPUT_KEY_o
 Checkbox, Use .s(l)t traps, slt_traps, INPUT_KEY_l
 Entry, (M)DR cartridge len, mdr_len, INPUT_KEY_m, 3, blocks

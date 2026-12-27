@@ -31,6 +31,8 @@ struct ContentView: View {
   @AppStorage("fullScreen") private var fullScreen = false
   @State private var opening = false
   @State private var about = false
+  @State private var snapshots = false
+  @State private var browse = false
 
   /* joystick_type_t in fuse-joystick.h */
   private let joysticks: [(Int, String)] = [
@@ -89,6 +91,17 @@ struct ContentView: View {
       }
     }
     .statusBarHidden(fullScreen)
+    .onAppear {
+      /* For the test in the simulator */
+      if ProcessInfo.processInfo.arguments.contains("--snapshots") {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+          emulator.saveSnapshot(quietly: true)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+          snapshots = true
+        }
+      }
+    }
     .background(Color.black)
     .preferredColorScheme(.dark)
     .persistentSystemOverlays(.hidden)
@@ -119,6 +132,13 @@ struct ContentView: View {
       }
     )
     .sheet(isPresented: $about) { AboutView() }
+    .sheet(isPresented: $snapshots, onDismiss: {
+      /* One window can only come after the other has gone */
+      if browse { opening = true }
+      browse = false
+    }) {
+      SnapshotsView(browse: $browse).environmentObject(emulator)
+    }
   }
 
   private var keyboardButton: some View {
@@ -210,6 +230,9 @@ struct ContentView: View {
     Menu {
       Button { emulator.saveSnapshot() } label: {
         Label(T("Save snapshot"), systemImage: "camera")
+      }
+      Button { snapshots = true } label: {
+        Label(T("Load snapshot…"), systemImage: "clock.arrow.circlepath")
       }
       Menu(T("Tape")) {
         Button(T("Play / Stop")) { fuse_ios_tape_toggle() }

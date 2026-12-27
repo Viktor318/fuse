@@ -33,9 +33,12 @@
 
 /* roms: the folder of the ROM images; machine: e.g. "48" (NULL: 48K);
    sample_rate and buffer_frames: those of the audio session (rate 0: no
-   sound); hungarian: the language of the messages. Can be started once. */
-int fuse_ios_start( const char *roms, const char *machine, double sample_rate,
-                    unsigned int buffer_frames, int hungarian );
+   sound); hungarian: the language of the messages; data: an existing folder
+   for the saved session; resume: go on with that session if there is one.
+   Can be started once. */
+int fuse_ios_start( const char *roms, const char *data, const char *machine,
+                    double sample_rate, unsigned int buffer_frames,
+                    int hungarian, int resume );
 /* Stops the engine and waits for its thread */
 void fuse_ios_stop( void );
 
@@ -50,6 +53,12 @@ void fuse_ios_release_all( void );
 
 void fuse_ios_open( const char *path );
 void fuse_ios_save_snapshot( const char *path );
+/* Saves the machine, the tape and its position, to go on with them at the
+   next start */
+void fuse_ios_save_session( void );
+/* Waits until every request so far was carried out; returns 1 if that took
+   longer than the time given */
+int fuse_ios_wait( int milliseconds );
 void fuse_ios_select_machine( const char *id );
 void fuse_ios_reset( int hard );
 void fuse_ios_set_paused( int paused );
@@ -75,6 +84,7 @@ typedef enum fuse_ios_event {
   FUSE_IOS_EVENT_WARNING,
   FUSE_IOS_EVENT_ERROR,
   FUSE_IOS_EVENT_MACHINE,	/* the machine changed; text: its id */
+  FUSE_IOS_EVENT_RESUMED,	/* the saved session is running */
   FUSE_IOS_EVENT_UNSAVED	/* opening a file would drop a changed tape or
 				   disk; answer with fuse_ios_answer_unsaved */
 } fuse_ios_event;

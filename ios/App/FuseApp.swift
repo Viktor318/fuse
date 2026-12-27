@@ -45,6 +45,9 @@ struct FuseApp: App {
         .onAppear { emulator.start() }
         .onOpenURL { emulator.open($0) }
     }
-    .onChange(of: phase) { _, now in emulator.setActive(now == .active) }
+    .onChange(of: phase) { _, now in
+      emulator.setActive(now == .active)
+      if now == .background { emulator.saveSession() }
+    }
   }
 }

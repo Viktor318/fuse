@@ -30,6 +30,11 @@
 #include "fuse-host-input.h"
 #include "fuse-host-media.h"
 #include "fuse-host-settings.h"
+#include "compat.h"
+#include "fuse.h"
+#include "fuse-engine.h"
+#include "session.h"
+#include "tape.h"
 #include "fuse_ios.h"
 #include "fuse_ios_internal.h"
 
@@ -41,7 +46,7 @@
 typedef enum command_type {
   COMMAND_KEY, COMMAND_SPECTRUM_KEY, COMMAND_JOYSTICK, COMMAND_RELEASE_ALL,
   COMMAND_OPEN, COMMAND_SAVE_SNAPSHOT, COMMAND_SELECT_MACHINE, COMMAND_RESET,
-  COMMAND_PAUSE, COMMAND_TAPE_TOGGLE, COMMAND_TAPE_REWIND,
+  COMMAND_PAUSE, COMMAND_SAVE_SESSION, COMMAND_TAPE_TOGGLE, COMMAND_TAPE_REWIND,
   COMMAND_JOYSTICK_TYPE, COMMAND_ANSWER_UNSAVED, COMMAND_STOP
 } command_type;
 
@@ -59,8 +64,10 @@ typedef struct event {
 /* Everything up to the next comment is protected by this lock */
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t wake = PTHREAD_COND_INITIALIZER;
+static pthread_cond_t idle = PTHREAD_COND_INITIALIZER;
 static command queue[ QUEUE_SIZE ];
 static size_t queue_start, queue_length;
+static int command_running;
 static event events[ EVENT_COUNT ];
 static size_t event_start, event_length;
 static fuse_host_machine_list *machines;
@@ -69,7 +76,7 @@ static fuse_host_machine_list *machines;
 static pthread_t thread;
 static int started;
 static char *roms_folder, *start_machine;
-static int start_sound;
+static int start_sound, start_resume;
 
 /* Only for the engine thread */
 static unsigned int frame;
@@ -148,6 +155,8 @@ void fuse_ios_release_all( void ) { post( COMMAND_RELEASE_ALL, 0, 0, NULL ); }
 void fuse_ios_open( const char *path ) { post( COMMAND_OPEN, 0, 0, path ); }
 void fuse_ios_save_snapshot( const char *path )
   { post( COMMAND_SAVE_SNAPSHOT, 0, 0, path ); }
+void fuse_ios_save_session( void )
+  { post( COMMAND_SAVE_SESSION, 0, 0, NULL ); }
 void fuse_ios_select_machine( const char *id )
   { post( COMMAND_SELECT_MACHINE, 0, 0, id ); }
 void fuse_ios_reset( int hard ) { post( COMMAND_RESET, hard, 0, NULL ); }
@@ -164,6 +173,28 @@ unsigned int
 fuse_ios_frames( void )
 {
   return atomic_load( &frames_run );
+}
+
+int
+fuse_ios_wait( int milliseconds )
+{
+  struct timespec end;
+  int error = 0;
+
+  clock_gettime( CLOCK_REALTIME, &end );
+  end.tv_sec += milliseconds / 1000;
+  end.tv_nsec += ( milliseconds % 1000 ) * 1000000L;
+  if( end.tv_nsec >= 1000000000L ) {
+    end.tv_sec++;
+    end.tv_nsec -= 1000000000L;
+  }
+
+  pthread_mutex_lock( &lock );
+  while( ( queue_length || command_running ) && !error )
+    error = pthread_cond_timedwait( &idle, &lock, &end );
+  pthread_mutex_unlock( &lock );
+
+  return !!error;
 }
 
 int
@@ -325,6 +356,32 @@ set_joystick_type( int type )
   fuse_host_free_settings( settings );
 }
 
+/* session.c can't tell a missing session from a restored one */
+static int
+session_exists( void )
+{
+  const char *folder = compat_get_config_path();
+  char path[ 4096 ];
+
+  if( !folder ) return 0;
+  snprintf( path, sizeof( path ), "%s/fuse-last-session.szx", folder );
+  return compat_file_exists( path );
+}
+
+/* The same session as that of the Windows edition */
+static void
+save_session( void )
+{
+  /* Writing the tape there doesn't mean that the user has it saved */
+  int modified = tape_modified;
+
+  fuse_emulation_pause();
+  if( session_save() )
+    fprintf( stderr, "Fuse: the session couldn't be saved\n" );
+  tape_modified = modified;
+  fuse_emulation_unpause();
+}
+
 /* A key release waits until the Spectrum had time to see the press */
 static int
 release_too_early( const command *next )
@@ -389,6 +446,7 @@ run_command( const command *next, int *paused )
     if( fuse_host_set_paused( next->value ) != FUSE_HOST_OPERATION_BUSY )
       *paused = next->value;
     break;
+  case COMMAND_SAVE_SESSION: save_session(); break;
   case COMMAND_TAPE_TOGGLE: fuse_host_toggle_tape_play(); break;
   case COMMAND_TAPE_REWIND: fuse_host_rewind_tape(); break;
   case COMMAND_JOYSTICK_TYPE: set_joystick_type( next->value ); break;
@@ -419,10 +477,16 @@ run_commands( int *paused )
     next = queue[ queue_start ];
     queue_start = ( queue_start + 1 ) % QUEUE_SIZE;
     queue_length--;
+    command_running = 1;
     pthread_mutex_unlock( &lock );
 
     stop = run_command( &next, paused );
     free( next.text );
+
+    pthread_mutex_lock( &lock );
+    command_running = 0;
+    if( !queue_length ) pthread_cond_broadcast( &idle );
+    pthread_mutex_unlock( &lock );
     if( stop ) return 1;
   }
 }
@@ -435,7 +499,7 @@ engine_thread( void *unused )
   settings_info settings;
   fuse_init_result result;
   fuse_host_machine_list *list;
-  int paused = 0;
+  int paused = 0, error;
   (void)unused;
 
 #ifdef __APPLE__
@@ -448,6 +512,7 @@ engine_thread( void *unused )
   settings.sound = start_sound;
   settings.joystick_1_output = joystick_type;
   settings.joy_kempston = 1;
+  settings.resume_last_session = 1;
   if( start_machine ) {
     libspectrum_free( settings.start_machine );
     settings.start_machine = libspectrum_new( char, strlen( start_machine ) + 1 );
@@ -469,6 +534,12 @@ engine_thread( void *unused )
     machines = list;
     pthread_mutex_unlock( &lock );
   }
+  if( start_resume && session_exists() ) {
+    fuse_engine_begin_operation();
+    error = session_restore();
+    fuse_engine_end_operation();
+    if( !error ) post_event( FUSE_IOS_EVENT_RESUMED, NULL );
+  }
   check_machine();
   post_event( FUSE_IOS_EVENT_READY, current_machine );
 
@@ -485,13 +556,18 @@ engine_thread( void *unused )
 }
 
 int
-fuse_ios_start( const char *roms, const char *machine, double sample_rate,
-                unsigned int buffer_frames, int hungarian )
+fuse_ios_start( const char *roms, const char *data, const char *machine,
+                double sample_rate, unsigned int buffer_frames,
+                int hungarian, int resume )
 {
   pthread_attr_t attributes;
   int error;
 
-  if( started || !roms ) return 1;
+  if( started || !roms || !data ) return 1;
+
+  /* Where compat_get_config_path() looks */
+  setenv( "XDG_CONFIG_HOME", data, 1 );
+  start_resume = resume;
 
   roms_folder = strdup( roms );
   start_machine = machine ? strdup( machine ) : NULL;

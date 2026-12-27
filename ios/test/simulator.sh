@@ -25,6 +25,8 @@ xcrun simctl install "$DEVICE" "$APP"
 
 python3 "$HERE/make_tape.py" "$BUILD/proba.tap"
 
+TAPE=yes
+
 # shot <name> <rotation> <arguments of the application...>
 # The picture also goes to the log, as base64
 shot() {
@@ -32,7 +34,7 @@ shot() {
   shift 2
   xcrun simctl launch --terminate-running-process \
     --stderr="$SHOTS/$name.txt" "$DEVICE" "$ID" \
-    --open "$BUILD/proba.tap" -AppleLanguages "(hu)" "$@"
+    ${TAPE:+--open "$BUILD/proba.tap"} -AppleLanguages "(hu)" "$@"
   sleep 25
   xcrun simctl io "$DEVICE" screenshot "$SHOTS/$name.png"
   grep "Fuse:" "$SHOTS/$name.txt" || true
@@ -61,9 +63,23 @@ grep -q "interruption began" "$SHOTS/resume.txt"
 [ "$(grep -cE "Fuse: [1-9][0-9]+ frames in 4 s after activation, running" \
      "$SHOTS/resume.txt")" -ge 2 ]
 
+# Saved on the way to the background; closed there; started again without a
+# file: the program on the tape has to be on the screen
+xcrun simctl launch --terminate-running-process "$DEVICE" "$ID" \
+  --open "$BUILD/proba.tap"
+sleep 20
+xcrun simctl launch "$DEVICE" com.apple.Preferences
+sleep 10
+xcrun simctl terminate "$DEVICE" "$ID"
+TAPE=
+shot resumed 0
+grep -q "Fuse: event 7" "$SHOTS/resumed.txt"
+TAPE=yes
+
 shot portrait 0 -showJoystick YES
 shot split 270 --landscape
 shot bottom 270 --landscape -overPicture YES
 shot top 270 --landscape -overPicture YES -keyboardOnTop YES
+shot snapshots 0 --snapshots
 shot full 270 --landscape -overPicture YES -keyboardOnTop YES \
   -fullScreen YES -showJoystick YES -keyOpacity 0.05

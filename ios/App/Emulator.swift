@@ -82,7 +82,14 @@ final class Emulator: NSObject, ObservableObject {
 
     let roms = Bundle.main.bundlePath + "/roms"
     NSLog("Fuse: starting, sound at \(rate) Hz, \(frames) frames")
-    _ = fuse_ios_start(roms, savedMachine, rate, frames, hungarian ? 1 : 0)
+    /* Not for ever, should the saved session be what makes it fail */
+    let failures = UserDefaults.standard.integer(forKey: "failedStarts")
+    UserDefaults.standard.set(failures + 1, forKey: "failedStarts")
+    DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+      UserDefaults.standard.set(0, forKey: "failedStarts")
+    }
+    _ = fuse_ios_start(roms, dataFolder.path, savedMachine, rate, frames,
+                       hungarian ? 1 : 0, failures < 2 ? 1 : 0)
     fuse_ios_set_joystick_type(Int32(savedJoystick))
 
     let link = CADisplayLink(target: LinkTarget(self),
@@ -124,6 +131,34 @@ final class Emulator: NSObject, ObservableObject {
       fuse_ios_release_all()
     }
     updatePause()
+  }
+
+  private var dataFolder: URL {
+    let folder = FileManager.default.urls(
+      for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    try? FileManager.default.createDirectory(
+      at: folder, withIntermediateDirectories: true)
+    return folder
+  }
+
+  /* The system may close the application in the background without a word:
+     what is running is saved on the way there, and goes on at the next
+     start */
+  func saveSession() {
+    let application = UIApplication.shared
+    var task = UIBackgroundTaskIdentifier.invalid
+    let end = {
+      if task != .invalid { application.endBackgroundTask(task) }
+      task = .invalid
+    }
+    task = application.beginBackgroundTask(expirationHandler: end)
+    UserDefaults.standard.set(0, forKey: "failedStarts")
+    fuse_ios_save_session()
+    DispatchQueue.global(qos: .userInitiated).async {
+      let late = fuse_ios_wait(10000) != 0
+      NSLog("Fuse: session \(late ? "not saved in time" : "saved")")
+      DispatchQueue.main.async(execute: end)
+    }
   }
 
   func togglePause() {
@@ -286,6 +321,8 @@ final class Emulator: NSObject, ObservableObject {
   /* The engine opens the file later and on another thread, when the right
      to read a file of another application may be gone: it gets a copy */
   func open(_ url: URL) {
+    /* What was opened is to be seen */
+    if paused { togglePause() }
     let access = url.startAccessingSecurityScopedResource()
     defer { if access { url.stopAccessingSecurityScopedResource() } }
 
@@ -319,12 +356,13 @@ final class Emulator: NSObject, ObservableObject {
     }
   }
 
-  func saveSnapshot() {
+  func saveSnapshot(quietly: Bool = false) {
     let format = DateFormatter()
     format.locale = Locale(identifier: "en_US_POSIX")
     format.dateFormat = "yyyy-MM-dd HH.mm.ss"
     let name = "Fuse \(format.string(from: Date())).szx"
     fuse_ios_save_snapshot(Emulator.documents.appendingPathComponent(name).path)
+    if quietly { return }
     message = Message(title: "Fuse",
                       text: String(format: T("Snapshot saved: %@"), name))
   }

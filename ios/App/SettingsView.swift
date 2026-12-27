@@ -151,13 +151,16 @@ private struct SliderRow: View {
   let name: String
   @Binding var value: Double
   var range: ClosedRange<Double> = 0...1
-  /* 1 is the normal size, 100%; else 100% is the end of the range */
-  var ofNormal = false
+  /* 1 is 100%, whatever the range is; else 100% is the end of the range */
+  var literal = false
   /* When it is let go */
   var ended: () -> Void = {}
 
   private var share: Int {
-    if ofNormal { return Int((value * 100).rounded()) }
+    if literal {
+      let shown = min(range.upperBound, max(range.lowerBound, value))
+      return Int((shown * 100).rounded())
+    }
     return Int(((value - range.lowerBound) /
                 (range.upperBound - range.lowerBound) * 100).rounded())
   }
@@ -169,10 +172,10 @@ private struct SliderRow: View {
         Spacer()
         Text("\(share)%").foregroundColor(.secondary).monospacedDigit()
       }
-      /* Steps of 5% make the normal size easy to find */
+      /* Steps of 5% make 100% easy to find */
       Slider(value: Binding(
         get: { value },
-        set: { value = ofNormal ? ($0 * 20).rounded() / 20 : $0 }
+        set: { value = literal ? ($0 * 20).rounded() / 20 : $0 }
       ), in: range) { moving in
         if !moving { ended() }
       }
@@ -254,7 +257,8 @@ private struct KeyboardPage: View {
 
   var body: some View {
     Section {
-      SliderRow(name: "Strength of the keys on the picture", value: $strength)
+      SliderRow(name: "Strength of the keys on the picture", value: $strength,
+                range: Settings.strengths, literal: true)
     }
     Section {
       Toggle(T("Click when a key is pressed"), isOn: $click)
@@ -294,8 +298,9 @@ private struct JoystickPage: View {
     }
     .onChange(of: type) { fuse_ios_set_joystick_type(Int32(type)) }
     SliderRow(name: "Size on the screen", value: $size, range: 0.5...1.5,
-              ofNormal: true)
-    SliderRow(name: "Strength on the screen", value: $strength)
+              literal: true)
+    SliderRow(name: "Strength on the screen", value: $strength,
+              range: Settings.strengths, literal: true)
   }
 }
 

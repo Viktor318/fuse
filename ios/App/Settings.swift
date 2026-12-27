@@ -39,6 +39,10 @@ enum Settings {
     .autoLoad: true, .fastLoad: true, .loadingSound: true,
   ]
 
+  /* How strong the keys and the joystick are on the picture: they can't be
+     made invisible, so it doesn't start from 0 */
+  static let strengths: ClosedRange<Double> = 0.1...1
+
   private static let store = UserDefaults.standard
 
   /* Before the first use of the functions below */

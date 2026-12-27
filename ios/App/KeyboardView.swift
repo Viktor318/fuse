@@ -65,9 +65,23 @@ struct OverlayKeyboardView: View {
   }
 }
 
-/* A vertical slider from 0 (at the bottom) to 1 */
+/* A vertical slider for Settings.strengths, the faintest at the bottom */
 private struct StrengthSlider: View {
   @Binding var value: Double
+
+  /* From 0 to 1 along the slider */
+  private var place: Double {
+    let range = Settings.strengths
+    let share = (value - range.lowerBound) /
+                (range.upperBound - range.lowerBound)
+    return min(1.0, max(0.0, share))
+  }
+
+  private func set(_ place: Double) {
+    let range = Settings.strengths
+    value = range.lowerBound +
+            min(1.0, max(0.0, place)) * (range.upperBound - range.lowerBound)
+  }
 
   var body: some View {
     GeometryReader { area in
@@ -79,13 +93,13 @@ private struct StrengthSlider: View {
           .frame(width: 8)
         Circle().fill(.white)
           .frame(width: knob, height: knob)
-          .offset(y: (1 - CGFloat(value)) * way)
+          .offset(y: (1 - CGFloat(place)) * way)
       }
       .frame(maxWidth: .infinity)
       .contentShape(Rectangle())
       .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
-        let place: CGFloat = (drag.location.y - knob / 2) / way
-        value = min(1.0, max(0.0, 1.0 - Double(place)))
+        let down: CGFloat = (drag.location.y - knob / 2) / way
+        set(1.0 - Double(down))
       })
     }
     .accessibilityElement()
@@ -93,7 +107,7 @@ private struct StrengthSlider: View {
     .accessibilityValue("\(Int((value * 100).rounded())) %")
     .accessibilityAdjustableAction { direction in
       let step: Double = direction == .increment ? 0.1 : -0.1
-      value = min(1.0, max(0.0, value + step))
+      set(place + step)
     }
   }
 }

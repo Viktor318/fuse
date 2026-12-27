@@ -17,8 +17,8 @@
 
 */
 
-/* Only the Windows user interface is translated for now; elsewhere every
-   text stays in English */
+/* Only the Windows user interface and the iPad edition (FUSE_IOS) are
+   translated; elsewhere every text stays in English */
 
 #include "config.h"
 
@@ -36,6 +36,11 @@
 
 void ( *i18n_changed_hook )( void ) = NULL;
 
+#ifdef FUSE_IOS
+/* The language of the iPad, set by the application */
+int fuse_ios_hungarian = 0;
+#endif
+
 int
 i18n_hungarian( void )
 {
@@ -47,6 +52,8 @@ i18n_hungarian( void )
 
   /* Automatic */
   return PRIMARYLANGID( GetUserDefaultUILanguage() ) == LANG_HUNGARIAN;
+#elif defined FUSE_IOS
+  return fuse_ios_hungarian;
 #else
   return 0;
 #endif
@@ -85,18 +92,22 @@ ansi_text( size_t index )
   return ansi_texts[ index ] ? ansi_texts[ index ] : utf8;
 }
 
+#endif			/* #ifdef UI_WIN32 */
+
+#if defined UI_WIN32 || defined FUSE_IOS
+
 static int
 compare_entry( const void *key, const void *entry )
 {
   return strcmp( key, ( (const i18n_entry*)entry )->english );
 }
 
-#endif			/* #ifdef UI_WIN32 */
+#endif			/* #if defined UI_WIN32 || defined FUSE_IOS */
 
 const char*
 i18n( const char *english )
 {
-#ifdef UI_WIN32
+#if defined UI_WIN32 || defined FUSE_IOS
   const i18n_entry *entry;
 
   if( !english || !i18n_hungarian() ) return english;
@@ -105,7 +116,11 @@ i18n( const char *english )
                    sizeof( *i18n_hu_table ), compare_entry );
   if( !entry ) return english;
 
+#ifdef UI_WIN32
   return ansi_text( entry - i18n_hu_table );
+#else
+  return entry->translation;	/* UTF-8 */
+#endif
 #else
   return english;
 #endif

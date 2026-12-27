@@ -1,0 +1,61 @@
+# The Xcode project is generated from this file: xcodegen generate
+name: Fuse
+options:
+  bundleIdPrefix: hu.viktor318
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Fuse:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: ../roms
+        type: folder
+        buildPhase: resources
+      - path: ../COPYING
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: hu.viktor318.fuse
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ARCHS: arm64
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_OBJC_BRIDGING_HEADER: engine/fuse_ios.h
+        LIBRARY_SEARCH_PATHS: $(SRCROOT)/build/$(PLATFORM_NAME)
+        OTHER_LDFLAGS: -lfusecore -lbz2 -lz -framework AudioToolbox
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleDisplayName: Fuse
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: hu
+        CFBundleLocalizations: [hu, en]
+        UILaunchScreen: {}
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UIRequiresFullScreen: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: hu.viktor318.fuse.spectrum-file
+            UTTypeDescription: ZX Spectrum
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension:
+                [tap, tzx, pzx, csw, z80, sna, szx, sp, dsk, trd, scl, fdi,
+                 udi, mgt, img, opd, opu, d80, d40, rzx, dck, mdr, scr]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: ZX Spectrum
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes: [hu.viktor318.fuse.spectrum-file]

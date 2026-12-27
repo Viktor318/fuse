@@ -66,8 +66,9 @@ export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig"
   --with-audio-driver=coreaudio --without-libxml2 --without-png \
   --without-gtk --without-x --disable-shared --disable-desktop-integration \
   --disable-internal-tests
-make -j"$JOBS" libfuse.la
-make -j"$JOBS" ui.o menu.o uimedia.o ui/no_widget.o ui/null/options.o settings-file.o
+# FUSE_IOS: see i18n.c
+make -j"$JOBS" CPPFLAGS=-DFUSE_IOS libfuse.la
+make -j"$JOBS" CPPFLAGS=-DFUSE_IOS ui.o menu.o uimedia.o ui/no_widget.o ui/null/options.o settings-file.o
 
 for source in "$ROOT"/ios/engine/*.c; do
   [ -e "$source" ] || continue

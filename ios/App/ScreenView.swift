@@ -1,0 +1,185 @@
+/* ScreenView.swift: The picture, and the keys of a real keyboard
+   Copyright (c) 2026 Viktor (GitHub: Viktor318)
+
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 2 of the License, or
+   (at your option) any later version.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License along
+   with this program; if not, write to the Free Software Foundation, Inc.,
+   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+*/
+
+import SwiftUI
+import UIKit
+
+struct ScreenView: UIViewRepresentable {
+  @EnvironmentObject var emulator: Emulator
+  let smooth: Bool
+
+  func makeUIView(context: Context) -> ScreenUIView {
+    let view = ScreenUIView()
+    emulator.screen = view
+    return view
+  }
+
+  func updateUIView(_ view: ScreenUIView, context: Context) {
+    view.picture.magnificationFilter = smooth ? .linear : .nearest
+  }
+}
+
+final class ScreenUIView: UIView {
+  let picture = CALayer()
+  /* What each held key of the real keyboard was sent as */
+  private var held: [UIKeyboardHIDUsage: [Int32]] = [:]
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    backgroundColor = .black
+    picture.contentsGravity = .resize
+    picture.magnificationFilter = .nearest
+    picture.actions = ["contents": NSNull(), "bounds": NSNull(),
+                       "position": NSNull()]
+    layer.addSublayer(picture)
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    let scale = min(bounds.width / 4, bounds.height / 3)
+    picture.frame = CGRect(x: bounds.midX - 2 * scale,
+                           y: bounds.midY - 1.5 * scale,
+                           width: 4 * scale, height: 3 * scale)
+  }
+
+  func show(_ pixels: [UInt32], width: Int, height: Int) {
+    let data = pixels.withUnsafeBytes {
+      Data(bytes: $0.baseAddress!, count: width * height * 4)
+    }
+    guard let provider = CGDataProvider(data: data as CFData) else { return }
+    picture.contents = CGImage(
+      width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+      bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGBitmapInfo(rawValue:
+        CGImageAlphaInfo.noneSkipFirst.rawValue |
+        CGBitmapInfo.byteOrder32Little.rawValue),
+      provider: provider, decode: nil, shouldInterpolate: false,
+      intent: .defaultIntent)
+  }
+
+  // MARK: Real keyboard
+
+  override var canBecomeFirstResponder: Bool { true }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if window != nil { becomeFirstResponder() }
+  }
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+    /* A dialog may have taken the keyboard away */
+    becomeFirstResponder()
+  }
+
+  private static let special: [UIKeyboardHIDUsage: Int32] = [
+    .keyboardReturnOrEnter: 0x0d, .keypadEnter: 0x0d,
+    .keyboardEscape: 0x1b, .keyboardDeleteOrBackspace: 0x7f,
+    .keyboardTab: 0x09, .keyboardSpacebar: 0x20,
+    .keyboardUpArrow: 0x100, .keyboardDownArrow: 0x101,
+    .keyboardLeftArrow: 0x102, .keyboardRightArrow: 0x103,
+    .keyboardCapsLock: 0x10a,
+    .keyboardLeftShift: 0x1000, .keyboardRightShift: 0x1001,
+    .keyboardLeftControl: 0x1002, .keyboardRightControl: 0x1003,
+    .keyboardLeftAlt: 0x1004, .keyboardRightAlt: 0x1005,
+  ]
+
+  /* The characters typed with Symbol Shift, by the key they are on. The
+     layout of the keyboard (Hungarian, English...) decides the character. */
+  private static let symbols: [Character: Character] = [
+    "!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "&": "6", "'": "7",
+    "(": "8", ")": "9", "_": "0", "<": "r", ">": "t", ";": "o", "\"": "p",
+    "^": "h", "-": "j", "+": "k", "=": "l", ":": "z", "£": "x", "?": "c",
+    "/": "v", "*": "b", ",": "n", ".": "m",
+  ]
+
+  private static let shifts: Set<UIKeyboardHIDUsage> =
+    [.keyboardLeftShift, .keyboardRightShift]
+
+  override func pressesBegan(_ presses: Set<UIPress>,
+                             with event: UIPressesEvent?) {
+    var others = Set<UIPress>()
+    for press in presses {
+      guard let key = press.key,
+            !key.modifierFlags.contains(.command) else {
+        others.insert(press)
+        continue
+      }
+      if held[key.keyCode] != nil { continue }
+
+      if let code = ScreenUIView.special[key.keyCode] {
+        fuse_ios_key(code, 1)
+        held[key.keyCode] = [code]
+      } else if let character = key.characters.first,
+                let base = ScreenUIView.symbols[character] {
+        /* Shift was only for the character, not Caps Shift */
+        for shift in ScreenUIView.shifts where held[shift] != nil {
+          fuse_ios_key(ScreenUIView.special[shift]!, 0)
+        }
+        let code = Int32(base.asciiValue!)
+        fuse_ios_spectrum_key(SpectrumKey.symbol, 1)
+        fuse_ios_spectrum_key(code, 1)
+        held[key.keyCode] = [-code]
+      } else if let character =
+                  key.charactersIgnoringModifiers.lowercased().first,
+                character.isASCII, character.isLetter || character.isNumber {
+        let code = Int32(character.asciiValue!)
+        fuse_ios_spectrum_key(code, 1)
+        held[key.keyCode] = [code, 0]
+      } else {
+        others.insert(press)
+      }
+    }
+    if !others.isEmpty { super.pressesBegan(others, with: event) }
+  }
+
+  override func pressesEnded(_ presses: Set<UIPress>,
+                             with event: UIPressesEvent?) {
+    var others = Set<UIPress>()
+    for press in presses {
+      guard let key = press.key,
+            let sent = held.removeValue(forKey: key.keyCode) else {
+        others.insert(press)
+        continue
+      }
+      if sent[0] < 0 {			// a character with Symbol Shift
+        fuse_ios_spectrum_key(-sent[0], 0)
+        fuse_ios_spectrum_key(SpectrumKey.symbol, 0)
+      } else if sent.count == 2 {	// a letter or a number
+        fuse_ios_spectrum_key(sent[0], 0)
+      } else {
+        fuse_ios_key(sent[0], 0)
+      }
+    }
+    if !others.isEmpty { super.pressesEnded(others, with: event) }
+  }
+
+  override func pressesCancelled(_ presses: Set<UIPress>,
+                                 with event: UIPressesEvent?) {
+    pressesEnded(presses, with: event)
+  }
+
+  override func resignFirstResponder() -> Bool {
+    if !held.isEmpty {
+      held = [:]
+      fuse_ios_release_all()
+    }
+    return super.resignFirstResponder()
+  }
+}

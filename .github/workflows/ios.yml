@@ -12,19 +12,58 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
       - name: Tools
-        run: brew install automake libtool pkg-config
+        run: brew install automake libtool pkg-config xcodegen
 
       - name: Engine for the device
         run: ios/build-core.sh iphoneos
 
       - name: Engine for the simulator
         run: ios/build-core.sh iphonesimulator
+
+      - name: Project
+        run: cd ios && xcodegen generate
+
+      - name: Application for the simulator
+        run: |
+          set -o pipefail
+          cd ios
+          xcodebuild -project Fuse.xcodeproj -scheme Fuse -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO \
+            -quiet build 2>&1 | grep -E "error|warning: unre|Undefined|_[a-z]|FAILED" || true
+          test -d build/sim/Build/Products/Release-iphonesimulator/Fuse.app
+
+      - name: Application for the iPad (not signed)
+        run: |
+          cd ios
+          xcodebuild -project Fuse.xcodeproj -scheme Fuse -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO -quiet build
+          mkdir -p build/ipa/Payload
+          cp -R build/device/Build/Products/Release-iphoneos/Fuse.app build/ipa/Payload/
+          ( cd build/ipa && zip -qr ../Fuse-iPad.ipa Payload )
+          ls -l build/Fuse-iPad.ipa
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Fuse-iPad
+          path: ios/build/Fuse-iPad.ipa
+
+      - name: Run in the simulator
+        run: ios/test/simulator.sh
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: simulator
+          path: ios/build/shots
+          if-no-files-found: ignore
 
       - name: Logs of a failed configure
         if: failure()

@@ -1,0 +1,250 @@
+/* Emulator.swift: The state of the emulator for the user interface
+   Copyright (c) 2026 Viktor (GitHub: Viktor318)
+
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 2 of the License, or
+   (at your option) any later version.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License along
+   with this program; if not, write to the Free Software Foundation, Inc.,
+   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+*/
+
+import AVFoundation
+import SwiftUI
+
+struct Machine: Identifiable {
+  let id: String
+  let name: String
+}
+
+/* Shown in an alert */
+struct Message: Identifiable {
+  let id = UUID()
+  let title: String
+  let text: String
+}
+
+final class Emulator: ObservableObject {
+  @Published var machines: [Machine] = []
+  @Published var machine = "48"
+  @Published var paused = false
+  @Published var message: Message?
+  @Published var unsaved = false
+  @AppStorage("machine") private var savedMachine = "48"
+  @AppStorage("joystick") private var savedJoystick = 2
+
+  /* The view that shows the picture */
+  weak var screen: ScreenUIView?
+
+  private var started = false
+  private var active = true
+  private var interrupted = false
+  private var link: CADisplayLink?
+  private var pixels = [UInt32](
+    repeating: 0, count: Int(FUSE_IOS_MAX_WIDTH * FUSE_IOS_MAX_HEIGHT))
+  private var serial: UInt32 = 0
+
+  // MARK: Start and stop
+
+  func start() {
+    guard !started else { return }
+    started = true
+
+    let session = AVAudioSession.sharedInstance()
+    var rate = 0.0
+    var frames: UInt32 = 0
+    do {
+      /* Sound also with the ringer off */
+      try session.setCategory(.playback, mode: .default)
+      try session.setPreferredSampleRate(48000)
+      try session.setPreferredIOBufferDuration(0.01)
+      try session.setActive(true)
+      rate = session.sampleRate
+      frames = UInt32((session.ioBufferDuration * rate).rounded(.up))
+    } catch {
+      NSLog("Fuse: no audio session: \(error)")
+    }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(audioInterrupted),
+      name: AVAudioSession.interruptionNotification, object: session)
+
+    let roms = Bundle.main.bundlePath + "/roms"
+    NSLog("Fuse: starting, sound at \(rate) Hz, \(frames) frames")
+    _ = fuse_ios_start(roms, savedMachine, rate, frames, hungarian ? 1 : 0)
+    fuse_ios_set_joystick_type(Int32(savedJoystick))
+
+    let link = CADisplayLink(target: LinkTarget(self),
+                             selector: #selector(LinkTarget.tick))
+    link.preferredFrameRateRange =
+      CAFrameRateRange(minimum: 50, maximum: 60, preferred: 60)
+    link.add(to: .main, forMode: .common)
+    self.link = link
+
+    /* For the test in the simulator: --open file */
+    let arguments = ProcessInfo.processInfo.arguments
+    if let index = arguments.firstIndex(of: "--open"),
+       index + 1 < arguments.count {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+        fuse_ios_open(arguments[index + 1])
+      }
+    }
+  }
+
+  /* In the background the emulation waits */
+  func setActive(_ active: Bool) {
+    guard self.active != active else { return }
+    self.active = active
+    if !active { fuse_ios_release_all() }
+    updatePause()
+  }
+
+  func togglePause() {
+    paused.toggle()
+    updatePause()
+  }
+
+  private func updatePause() {
+    let stop = paused || !active || interrupted
+    if !stop { try? AVAudioSession.sharedInstance().setActive(true) }
+    fuse_ios_set_paused(stop ? 1 : 0)
+    link?.isPaused = !active
+  }
+
+  /* A call or another application takes the sound */
+  @objc private func audioInterrupted(_ notification: Notification) {
+    guard let value = notification.userInfo?[
+            AVAudioSessionInterruptionTypeKey] as? UInt else { return }
+    DispatchQueue.main.async {
+      self.interrupted =
+        value == AVAudioSession.InterruptionType.began.rawValue
+      self.updatePause()
+    }
+  }
+
+  // MARK: Picture and events
+
+  fileprivate func tick() {
+    var width: Int32 = 0, height: Int32 = 0
+    if fuse_ios_copy_frame(&pixels, &width, &height, &serial) != 0 {
+      screen?.show(pixels, width: Int(width), height: Int(height))
+    }
+
+    var text = [CChar](repeating: 0, count: 1024)
+    while true {
+      let event = fuse_ios_poll_event(&text, text.count)
+      if event == FUSE_IOS_EVENT_NONE { break }
+      handle(event, String(cString: text))
+    }
+  }
+
+  private func handle(_ event: fuse_ios_event, _ text: String) {
+    NSLog("Fuse: event \(event.rawValue) \(text)")
+    switch event {
+    case FUSE_IOS_EVENT_READY:
+      var list: [Machine] = []
+      var id: UnsafePointer<CChar>?, name: UnsafePointer<CChar>?
+      while fuse_ios_machine(list.count, &id, &name) != 0 {
+        list.append(Machine(id: String(cString: id!),
+                            name: String(cString: name!)))
+      }
+      machines = list
+    case FUSE_IOS_EVENT_MACHINE:
+      machine = text
+    case FUSE_IOS_EVENT_FAILED:
+      message = Message(
+        title: T("Error"),
+        text: String(format: T("The emulator couldn't start: %@"), text))
+    case FUSE_IOS_EVENT_WARNING, FUSE_IOS_EVENT_ERROR:
+      message = Message(title: event == FUSE_IOS_EVENT_ERROR ?
+                          T("Error") : "Fuse", text: text)
+    case FUSE_IOS_EVENT_UNSAVED:
+      unsaved = true
+    default:
+      break
+    }
+  }
+
+  // MARK: Requests
+
+  func select(_ machine: String) {
+    savedMachine = machine
+    fuse_ios_select_machine(machine)
+  }
+
+  var joystickType: Int {
+    get { savedJoystick }
+    set {
+      objectWillChange.send()
+      savedJoystick = newValue
+      fuse_ios_set_joystick_type(Int32(newValue))
+    }
+  }
+
+  func answerUnsaved(discard: Bool) {
+    fuse_ios_answer_unsaved(discard ? 1 : 0)
+  }
+
+  static var documents: URL {
+    FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+  }
+
+  /* The engine opens the file later and on another thread, when the right
+     to read a file of another application may be gone: it gets a copy */
+  func open(_ url: URL) {
+    let access = url.startAccessingSecurityScopedResource()
+    defer { if access { url.stopAccessingSecurityScopedResource() } }
+
+    let manager = FileManager.default
+    let documents = Emulator.documents.standardizedFileURL.path + "/"
+    if url.standardizedFileURL.path.hasPrefix(documents) {
+      fuse_ios_open(url.path)
+      return
+    }
+    do {
+      let folder = manager.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString)
+      try manager.createDirectory(at: folder,
+                                  withIntermediateDirectories: true)
+      let copy = folder.appendingPathComponent(url.lastPathComponent)
+      var failure: Error?
+      var coordination: NSError?
+      /* Also downloads it if it is only in the cloud */
+      NSFileCoordinator().coordinate(readingItemAt: url,
+                                     error: &coordination) { source in
+        do { try manager.copyItem(at: source, to: copy) }
+        catch { failure = error }
+      }
+      if let error = failure ?? coordination { throw error }
+      fuse_ios_open(copy.path)
+    } catch {
+      message = Message(
+        title: T("Error"),
+        text: String(format: T("The file couldn't be read: %@"),
+                     error.localizedDescription))
+    }
+  }
+
+  func saveSnapshot() {
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "en_US_POSIX")
+    format.dateFormat = "yyyy-MM-dd HH.mm.ss"
+    let name = "Fuse \(format.string(from: Date())).szx"
+    fuse_ios_save_snapshot(Emulator.documents.appendingPathComponent(name).path)
+    message = Message(title: "Fuse",
+                      text: String(format: T("Snapshot saved: %@"), name))
+  }
+}
+
+/* The display link keeps its target; the emulator isn't to be kept by it */
+private final class LinkTarget {
+  weak var emulator: Emulator?
+  init(_ emulator: Emulator) { self.emulator = emulator }
+  @objc func tick() { emulator?.tick() }
+}

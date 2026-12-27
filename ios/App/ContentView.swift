@@ -34,6 +34,9 @@ struct ContentView: View {
   @State private var snapshots = false
   @State private var browse = false
   @State private var settings = false
+  @State private var menu: OpenMenu?
+  /* Where the name of the machine begins: its menu is below it */
+  @State private var machineLeft: CGFloat = 0
   @AppStorage("border") private var border = 0
   @AppStorage("sharp") private var sharp = true
   @AppStorage("joystickScale") private var joystickScale = 1.0
@@ -65,68 +68,56 @@ struct ContentView: View {
     GeometryReader { window in
       let landscape = window.size.width > window.size.height
       let over = overPicture && landscape
+      let solid = showKeyboard && !over
+      let insets = window.safeAreaInsets
+      /* In full screen up to the edges of the screen */
+      let height = window.size.height +
+        (fullScreen ? insets.top + insets.bottom : 0)
       /* The whole size on the 12.9" iPad, both in portrait and in landscape.
          Higher in landscape, and the picture would have to be smaller; on
          the smaller iPads that comes a little sooner. */
-      let share: CGFloat = window.size.height > 900 ? 0.4355 : 0.42
+      let share: CGFloat = height > 900 ? 0.4355 : fullScreen ? 0.407 : 0.42
       let keyboardHeight = min(
         KeyboardUIView.fullHeight,
         window.size.width * KeyboardUIView.fullHeight / 1024,
-        window.size.height * share)
+        height * share)
 
-      VStack(spacing: 0) {
-        if !fullScreen { bar(landscape: landscape) }
-        ZStack {
-          ScreenView(smooth: smooth, border: border, sharp: sharp)
-            .ignoresSafeArea(edges: fullScreen ? .all : [])
-          /* On the picture: the keyboard at the top or at the bottom, and
-             the joystick where the keyboard isn't */
-          VStack(spacing: 0) {
-            if over && showKeyboard && keyboardOnTop {
-              OverlayKeyboardView(strength: $strength, onTop: $keyboardOnTop)
-                .frame(height: keyboardHeight)
-            }
-            if showJoystick {
-              JoystickView(size: joystickScale, strength: joystickStrength)
-            } else {
-              Spacer(minLength: 0)
-            }
-            if over && showKeyboard && !keyboardOnTop {
-              OverlayKeyboardView(strength: $strength, onTop: $keyboardOnTop)
-                .frame(height: keyboardHeight)
-            }
-          }
-          if emulator.paused {
-            Text(T("Paused"))
-              .font(.title2.bold())
-              .padding(12)
-              .background(.black.opacity(0.7),
-                          in: RoundedRectangle(cornerRadius: 10))
-              .foregroundColor(.white)
-              .allowsHitTesting(false)
-          }
-          if fullScreen {
-            /* On the border, at the edge without the keyboard */
-            VStack {
-              let below = over && showKeyboard && keyboardOnTop
-              if below { Spacer() }
-              fullScreenButtons(landscape: landscape)
-              if !below { Spacer() }
-            }
-            .padding(6)
+      ZStack(alignment: .topLeading) {
+        VStack(spacing: 0) {
+          if !fullScreen { bar(landscape: landscape) }
+          picture(insets: insets, landscape: landscape,
+                  keyboardHeight: keyboardHeight)
+          if solid {
+            /* In landscape as wide as on the picture */
+            KeyboardView()
+              .frame(height: keyboardHeight)
+              .padding(.horizontal, landscape
+                ? OverlayKeyboardView.side(window.size.width) : 0)
           }
         }
-        if showKeyboard && !over {
-          KeyboardView().frame(height: keyboardHeight)
+        .ignoresSafeArea(edges: fullScreen ? .all : [])
+        if let menu = menu, !fullScreen {
+          opened(menu, in: window.size)
         }
       }
+      .coordinateSpace(name: "window")
     }
     .statusBarHidden(fullScreen)
+    /* The keyboard is at the edge: a swipe there isn't to leave at once */
+    .defersSystemGestures(on: fullScreen ? .bottom : [])
     .onAppear {
       /* For the test in the simulator */
       if ProcessInfo.processInfo.arguments.contains("--settings") {
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
           settings = true
+        }
+      }
+      if ProcessInfo.processInfo.arguments.contains("--menu") {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { menu = .more }
+      }
+      if ProcessInfo.processInfo.arguments.contains("--machines") {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+          menu = .machines
         }
       }
       if ProcessInfo.processInfo.arguments.contains("--about") {
@@ -172,6 +163,57 @@ struct ContentView: View {
     )
   }
 
+  /* The picture and what is on it */
+  private func picture(insets: EdgeInsets, landscape: Bool,
+                       keyboardHeight: CGFloat) -> some View {
+    let over = overPicture && landscape
+    let solid = showKeyboard && !over
+    /* In full screen the buttons have to fit below fire */
+    let free: CGFloat = fullScreen && !solid ? 78 - insets.bottom : 0
+    let bottom: CGFloat = fullScreen && !solid ? insets.bottom : 0
+    /* On the right, at the edge without the keyboard */
+    let corner: Alignment = over && showKeyboard && keyboardOnTop
+      ? .bottomTrailing : .topTrailing
+    return ZStack {
+      ScreenView(smooth: smooth, border: border, sharp: sharp)
+      /* On the picture: the keyboard at the top or at the bottom, and
+         the joystick where the keyboard isn't */
+      VStack(spacing: 0) {
+        if over && showKeyboard && keyboardOnTop {
+          OverlayKeyboardView(strength: $strength, onTop: $keyboardOnTop)
+            .frame(height: keyboardHeight)
+        }
+        if showJoystick {
+          JoystickView(size: joystickScale, strength: joystickStrength,
+                       below: free)
+        } else {
+          Spacer(minLength: 0)
+        }
+        if over && showKeyboard && !keyboardOnTop {
+          OverlayKeyboardView(strength: $strength, onTop: $keyboardOnTop)
+            .frame(height: keyboardHeight)
+        }
+      }
+      .padding(.top, fullScreen ? insets.top : 0)
+      .padding(.bottom, bottom)
+      if emulator.paused {
+        Text(T("Paused"))
+          .font(.title2.bold())
+          .padding(12)
+          .background(.black.opacity(0.7),
+                      in: RoundedRectangle(cornerRadius: 10))
+          .foregroundColor(.white)
+          .allowsHitTesting(false)
+      }
+      if fullScreen {
+        fullScreenButtons(landscape: landscape)
+          .padding(6)
+          .frame(maxWidth: .infinity, maxHeight: .infinity,
+                 alignment: corner)
+      }
+    }
+  }
+
   private var keyboardButton: some View {
     BarButton(label: "Keyboard", on: showKeyboard, font: 24) {
       showKeyboard.toggle()
@@ -180,25 +222,47 @@ struct ContentView: View {
     }
   }
 
-  /* Only in landscape: in portrait the keyboard is always below */
+  /* Only in landscape: in portrait the keyboard is always below. Without a
+     keyboard it stays, or the buttons beside it would move. */
   @ViewBuilder private func modeButton(landscape: Bool) -> some View {
-    if landscape && showKeyboard {
+    if landscape {
       BarButton(label: overPicture ? "Keyboard below the picture"
                                    : "Keyboard on the picture") {
         overPicture.toggle()
       } icon: {
         KeyboardModeIcon(over: overPicture)
       }
+      .disabled(!showKeyboard)
+      .opacity(showKeyboard ? 1 : 0.35)
     }
   }
 
+  private var pauseButton: some View {
+    BarButton(label: emulator.paused ? "Continue" : "Pause") {
+      emulator.togglePause()
+    } icon: {
+      Image(systemName: emulator.paused ? "play.fill" : "pause.fill")
+    }
+  }
+
+  private var joystickButton: some View {
+    BarButton(label: "Joystick", on: showJoystick, font: 24) {
+      showJoystick.toggle()
+    } icon: {
+      Image(systemName: "gamecontroller")
+    }
+  }
+
+  /* In the order of the toolbar */
   private func fullScreenButtons(landscape: Bool) -> some View {
     HStack(spacing: 6) {
+      pauseButton
+      joystickButton
+      keyboardButton
+      modeButton(landscape: landscape)
       BarButton(label: "Leave full screen") { fullScreen = false } icon: {
         Image(systemName: "arrow.down.right.and.arrow.up.left")
       }
-      keyboardButton
-      modeButton(landscape: landscape)
     }
     .padding(.horizontal, 8)
     .background(.black.opacity(0.35), in: Capsule())
@@ -215,35 +279,23 @@ struct ContentView: View {
           .contentShape(Rectangle())
       }
       .padding(.trailing, 14)
-      Menu {
-        ForEach(emulator.machines) { machine in
-          Button { emulator.select(machine.id) } label: {
-            if machine.id == emulator.machine {
-              Label(machine.name, systemImage: "checkmark")
-            } else {
-              Text(machine.name)
-            }
-          }
-        }
-      } label: {
+      Button { menu = .machines } label: {
         Text(emulator.machines.first { $0.id == emulator.machine }?.name ??
              T("Machine"))
           .frame(minHeight: BarButton<Image>.size)
           .contentShape(Rectangle())
       }
+      .background(GeometryReader { place in
+        let left = place.frame(in: .named("window")).minX
+        Color.clear.onChange(of: left, initial: true) { _, now in
+          machineLeft = now
+        }
+      })
 
       Spacer()
 
-      BarButton(label: emulator.paused ? "Continue" : "Pause") {
-        emulator.togglePause()
-      } icon: {
-        Image(systemName: emulator.paused ? "play.fill" : "pause.fill")
-      }
-      BarButton(label: "Joystick", on: showJoystick, font: 24) {
-        showJoystick.toggle()
-      } icon: {
-        Image(systemName: "gamecontroller")
-      }
+      pauseButton
+      joystickButton
       keyboardButton
       modeButton(landscape: landscape)
       BarButton(label: "Full screen") { fullScreen = true } icon: {
@@ -258,32 +310,145 @@ struct ContentView: View {
   }
 
   private var more: some View {
-    Menu {
-      Button { emulator.saveSnapshot() } label: {
-        Label(T("Save snapshot"), systemImage: "camera")
-      }
-      Button { snapshots = true } label: {
-        Label(T("Load snapshot…"), systemImage: "clock.arrow.circlepath")
-      }
-      Menu(T("Tape")) {
-        Button(T("Play / Stop")) { fuse_ios_tape_toggle() }
-        Button(T("Rewind")) { fuse_ios_tape_rewind() }
-      }
-      Divider()
-      Button(T("Reset")) { fuse_ios_reset(0) }
-      Button(T("Hard reset")) { fuse_ios_reset(1) }
-      Divider()
-      Button { settings = true } label: {
-        Label(T("Settings…"), systemImage: "gearshape")
-      }
-      Button(T("About")) { about = true }
-    } label: {
+    BarButton(label: "More") { menu = .more } icon: {
       Image(systemName: "ellipsis.circle")
-        .font(.system(size: 27))
-        .frame(width: BarButton<Image>.size, height: BarButton<Image>.size)
-        .contentShape(Rectangle())
     }
-    .accessibilityLabel(T("More"))
+  }
+
+  // MARK: Menus
+
+  /* The menus of the system have small letters that can't be changed */
+  private enum OpenMenu { case more, machines }
+
+  private func opened(_ which: OpenMenu, in window: CGSize) -> some View {
+    let width = min(window.width - 16, which == .more ? 310 : 280)
+    let left = which == .more ? window.width - width - 12 : machineLeft - 16
+    return ZStack(alignment: .topLeading) {
+      /* A tap elsewhere closes it */
+      Color.black.opacity(0.15)
+        .contentShape(Rectangle())
+        .onTapGesture { menu = nil }
+        .accessibilityLabel(T("Cancel"))
+        .accessibilityAddTraits(.isButton)
+      ViewThatFits(in: .vertical) {
+        rows(of: which)
+        ScrollView { rows(of: which) }
+      }
+      .frame(width: width)
+      .background(Color(white: 0.17), in: RoundedRectangle(cornerRadius: 14))
+      .overlay(RoundedRectangle(cornerRadius: 14)
+        .stroke(Color(white: 0.3)))
+      .clipShape(RoundedRectangle(cornerRadius: 14))
+      .shadow(color: .black.opacity(0.6), radius: 14, y: 6)
+      .padding(.top, 48)
+      .padding(.bottom, 8)
+      .padding(.leading, max(8, min(left, window.width - width - 8)))
+    }
+    .accessibilityAddTraits(.isModal)
+  }
+
+  @ViewBuilder private func rows(of which: OpenMenu) -> some View {
+    switch which {
+    case .machines:
+      VStack(spacing: 0) {
+        ForEach(emulator.machines) { machine in
+          MenuRow(machine.name,
+                  icon: machine.id == emulator.machine ? "checkmark" : nil) {
+            menu = nil
+            emulator.select(machine.id)
+          }
+        }
+      }
+      .padding(.vertical, 6)
+    case .more:
+      MoreRows(choose: { action in
+        menu = nil
+        action()
+      }, save: { emulator.saveSnapshot() }, load: { snapshots = true },
+         settings: { settings = true }, about: { about = true })
+    }
+  }
+}
+
+private struct MoreRows: View {
+  let choose: (@escaping () -> Void) -> Void
+  let save, load, settings, about: () -> Void
+  @State var tape = false
+
+  var body: some View {
+    VStack(spacing: 0) {
+      MenuRow(T("Save snapshot"), icon: "camera") { choose(save) }
+      MenuRow(T("Load snapshot…"), icon: "clock.arrow.circlepath") {
+        choose(load)
+      }
+      MenuRow(T("Tape"), icon: "recordingtape",
+              end: tape ? "chevron.down" : "chevron.right") { tape.toggle() }
+      if tape {
+        MenuRow(T("Play / Stop"), inner: true) {
+          choose { fuse_ios_tape_toggle() }
+        }
+        MenuRow(T("Rewind"), inner: true) {
+          choose { fuse_ios_tape_rewind() }
+        }
+      }
+      line
+      MenuRow(T("Reset")) { choose { fuse_ios_reset(0) } }
+      MenuRow(T("Hard reset")) { choose { fuse_ios_reset(1) } }
+      line
+      MenuRow(T("Settings…"), icon: "gearshape") { choose(settings) }
+      MenuRow(T("About"), icon: "info.circle") { choose(about) }
+    }
+    .padding(.vertical, 6)
+  }
+
+  private var line: some View {
+    Divider().padding(.horizontal, 16).padding(.vertical, 4)
+  }
+}
+
+/* With the letters of the toolbar */
+private struct MenuRow: View {
+  let text: String
+  let icon, end: String?
+  let inner: Bool
+  let action: () -> Void
+
+  init(_ text: String, icon: String? = nil, end: String? = nil,
+       inner: Bool = false, action: @escaping () -> Void) {
+    self.text = text
+    self.icon = icon
+    self.end = end
+    self.inner = inner
+    self.action = action
+  }
+
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 12) {
+        ZStack {
+          if let icon = icon { Image(systemName: icon) }
+        }
+        .frame(width: 26)
+        Text(text)
+          .padding(.leading, inner ? 20 : 0)
+        Spacer(minLength: 0)
+        if let end = end { Image(systemName: end).font(.footnote.bold()) }
+      }
+      .font(.body)
+      .foregroundColor(.white)
+      .padding(.horizontal, 16)
+      .frame(minHeight: 44)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(MenuRowStyle())
+    .accessibilityAddTraits(icon == "checkmark" ? .isSelected : [])
+  }
+}
+
+private struct MenuRowStyle: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .background(Color(white: 1, opacity: configuration.isPressed ? 0.15 : 0))
   }
 }
 
@@ -436,7 +601,15 @@ struct AboutView: View {
         }
       }
       .navigationTitle(T("About"))
-      .toolbar { Button(T("OK")) { dismiss() } }
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .principal) {
+          Text(T("About")).font(.title2.bold())
+        }
+        ToolbarItem(placement: .confirmationAction) {
+          Button(T("OK")) { dismiss() }
+        }
+      }
     }
   }
 }

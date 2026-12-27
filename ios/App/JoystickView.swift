@@ -28,11 +28,14 @@ private enum Button: Int32 {
 struct JoystickView: UIViewRepresentable {
   let size: Double
   let strength: Double
+  /* At least this much is free below fire */
+  var below: CGFloat = 0
 
   func makeUIView(context: Context) -> JoystickUIView { JoystickUIView() }
   func updateUIView(_ view: JoystickUIView, context: Context) {
     view.size = size
     view.strength = strength
+    view.below = below
   }
 }
 
@@ -42,6 +45,10 @@ final class JoystickUIView: UIView {
   /* From 0 to 1 */
   var strength = 0.5 {
     didSet { if strength != oldValue { setNeedsDisplay() } }
+  }
+
+  var below: CGFloat = 0 {
+    didSet { if below != oldValue { setNeedsDisplay() } }
   }
 
   private var pressed = Set<Button>()
@@ -63,7 +70,7 @@ final class JoystickUIView: UIView {
   }
   private var fire: CGPoint {
     CGPoint(x: bounds.maxX - radius * 0.7 - 24,
-            y: bounds.maxY - radius - 8)
+            y: bounds.maxY - max(radius + 8, radius * 0.7 + below))
   }
 
   /* Touches elsewhere are for the view below */

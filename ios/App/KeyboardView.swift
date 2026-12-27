@@ -33,9 +33,12 @@ struct OverlayKeyboardView: View {
   @Binding var strength: Double
   @Binding var onTop: Bool
 
+  /* The place beside the keys, on both sides */
+  static func side(_ width: CGFloat) -> CGFloat { max(44, width * 0.08) }
+
   var body: some View {
     GeometryReader { area in
-      let side = max(44, area.size.width * 0.08)
+      let side = OverlayKeyboardView.side(area.size.width)
       HStack(spacing: 0) {
         VStack(spacing: 6) {
           Image(systemName: "circle.fill")

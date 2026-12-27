@@ -86,3 +86,9 @@ shot about 0 --about
 shot settingswide 270 --landscape -border 2 -settingsPage 3 --settings
 shot full 270 --landscape -overPicture YES -keyboardOnTop YES \
   -fullScreen YES -showJoystick YES -keyOpacity 0.05
+shot fullsolid 270 --landscape -overPicture NO -fullScreen YES \
+  -showJoystick YES
+shot fullportrait 0 -fullScreen YES -showJoystick NO
+shot fullempty 270 --landscape -fullScreen YES -showKeyboard NO
+shot menu 0 -fullScreen NO -showKeyboard YES --menu
+shot machines 270 --landscape --machines

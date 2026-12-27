@@ -11,8 +11,8 @@ configFiles:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.13"
-    CURRENT_PROJECT_VERSION: "13"
+    MARKETING_VERSION: "0.14"
+    CURRENT_PROJECT_VERSION: "14"
 targets:
   Fuse:
     type: application

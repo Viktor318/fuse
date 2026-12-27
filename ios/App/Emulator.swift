@@ -41,7 +41,10 @@ final class Emulator: NSObject, ObservableObject {
   @AppStorage("joystick") private var savedJoystick = 2
 
   /* The view that shows the picture */
-  weak var screen: ScreenUIView?
+  weak var screen: ScreenUIView? {
+    /* A new view needs the picture also if nothing changes on it */
+    didSet { serial = 0 }
+  }
 
   private var started = false
   private var active = true

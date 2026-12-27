@@ -27,9 +27,23 @@ enum SpectrumKey {
   static let space: Int32 = 0x20
 }
 
+/* How strong the keys are when they are over the picture */
+enum KeyStrength: Int, CaseIterable {
+  case faint, medium, strong
+
+  var name: String { ["Faint", "Medium", "Strong"][rawValue] }
+  var keys: CGFloat { [0.18, 0.38, 0.62][rawValue] }
+  var letters: CGFloat { [0.6, 0.8, 1][rawValue] }
+}
+
 struct KeyboardView: UIViewRepresentable {
+  /* nil: a keyboard of its own, not over the picture */
+  var over: KeyStrength?
+
   func makeUIView(context: Context) -> KeyboardUIView { KeyboardUIView() }
-  func updateUIView(_ view: KeyboardUIView, context: Context) {}
+  func updateUIView(_ view: KeyboardUIView, context: Context) {
+    view.over = over
+  }
 }
 
 private struct Key {
@@ -101,6 +115,17 @@ final class KeyboardUIView: UIView {
                   width: 1.25)],
   ]
 
+  var over: KeyStrength? {
+    didSet {
+      guard over != oldValue else { return }
+      isOpaque = over == nil
+      backgroundColor = over == nil ? KeyboardUIView.background : .clear
+      setNeedsDisplay()
+    }
+  }
+
+  private static let background = UIColor(white: 0.1, alpha: 1)
+
   private var places: [(key: Key, area: CGRect)] = []
   private var touched: [UITouch: Int32] = [:]
   /* Shifts stay down after a tap, until the next key */
@@ -111,7 +136,7 @@ final class KeyboardUIView: UIView {
 
   override init(frame: CGRect) {
     super.init(frame: frame)
-    backgroundColor = UIColor(white: 0.1, alpha: 1)
+    backgroundColor = KeyboardUIView.background
     isMultipleTouchEnabled = true
     contentMode = .redraw
   }
@@ -155,7 +180,16 @@ final class KeyboardUIView: UIView {
     repeat {
       attributes = [
         .font: UIFont.systemFont(ofSize: size, weight: bold ? .bold : .medium),
-        .foregroundColor: color, .paragraphStyle: style]
+        .foregroundColor: color.withAlphaComponent(over?.letters ?? 1),
+        .paragraphStyle: style]
+      if over != nil {
+        /* Readable on any colour of the picture */
+        let shadow = NSShadow()
+        shadow.shadowColor = UIColor.black
+        shadow.shadowBlurRadius = 3
+        shadow.shadowOffset = .zero
+        attributes[.shadow] = shadow
+      }
       measured = (text as NSString).size(withAttributes: attributes)
       size *= 0.9
     } while measured.width > area.width && size > 4
@@ -175,9 +209,19 @@ final class KeyboardUIView: UIView {
       let label = cell.height * 0.17
       let body = CGRect(x: cell.minX, y: cell.minY + label,
                         width: cell.width, height: cell.height - 2 * label)
-      (down.contains(key.code) ? UIColor(white: 0.55, alpha: 1)
-                               : UIColor(white: 0.27, alpha: 1)).setFill()
-      UIBezierPath(roundedRect: body, cornerRadius: 6).fill()
+      let shape = UIBezierPath(roundedRect: body, cornerRadius: 6)
+      if let over = over {
+        (down.contains(key.code) ? UIColor(white: 1, alpha: 0.6)
+                                 : UIColor(white: 0, alpha: over.keys))
+          .setFill()
+        shape.fill()
+        UIColor(white: 1, alpha: over.letters * 0.6).setStroke()
+        shape.stroke()
+      } else {
+        (down.contains(key.code) ? UIColor(white: 0.55, alpha: 1)
+                                 : UIColor(white: 0.27, alpha: 1)).setFill()
+        shape.fill()
+      }
 
       write(key.above, in: CGRect(x: cell.minX, y: cell.minY,
                                   width: cell.width, height: label),

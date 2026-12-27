@@ -24,22 +24,30 @@ xcrun simctl bootstatus "$DEVICE" -b > /dev/null
 xcrun simctl install "$DEVICE" "$APP"
 
 python3 "$HERE/make_tape.py" "$BUILD/proba.tap"
-xcrun simctl launch --stderr="$SHOTS/stderr.txt" --stdout="$SHOTS/stdout.txt" \
-  "$DEVICE" "$ID" --open "$BUILD/proba.tap" \
-  -AppleLanguages "(hu)" -showJoystick YES
-sleep 25
-xcrun simctl io "$DEVICE" screenshot "$SHOTS/tape.png"
-xcrun simctl spawn "$DEVICE" log show --last 2m --style compact \
-  --predicate 'process == "Fuse" AND eventMessage BEGINSWITH "Fuse:"' \
-  > "$SHOTS/log.txt" || true
-cat "$SHOTS/log.txt"; head -50 "$SHOTS/stderr.txt" || true
 
-# For reading the picture from the log alone
-sips -Z 900 -s format jpeg -s formatOptions 55 "$SHOTS/tape.png" \
-  --out "$BUILD/small.jpg" > /dev/null
-echo "-----BEGIN PICTURE-----"
-base64 -i "$BUILD/small.jpg" | fold -w 200
-echo "-----END PICTURE-----"
+# shot <name> <rotation> <arguments of the application...>
+# The picture also goes to the log, as base64
+shot() {
+  local name="$1" turn="$2"
+  shift 2
+  xcrun simctl launch --terminate-running-process \
+    --stderr="$SHOTS/$name.txt" "$DEVICE" "$ID" \
+    --open "$BUILD/proba.tap" -AppleLanguages "(hu)" "$@"
+  sleep 25
+  xcrun simctl io "$DEVICE" screenshot "$SHOTS/$name.png"
+  grep "Fuse:" "$SHOTS/$name.txt" || true
+  sips -r "$turn" -Z 900 -s format jpeg -s formatOptions 55 \
+    "$SHOTS/$name.png" --out "$BUILD/small.jpg" > /dev/null
+  echo "-----BEGIN PICTURE $name-----"
+  base64 -i "$BUILD/small.jpg" | fold -w 200
+  echo "-----END PICTURE-----"
+  # Still running?
+  xcrun simctl spawn "$DEVICE" launchctl list | grep "$ID"
+}
 
-xcrun simctl listapps "$DEVICE" | grep -q "$ID"
-xcrun simctl spawn "$DEVICE" launchctl list | grep "$ID"
+shot portrait 0 -showJoystick YES
+shot split 270 --landscape
+shot bottom 270 --landscape -overPicture YES
+shot top 270 --landscape -overPicture YES -keyboardOnTop YES
+shot full 270 --landscape -overPicture YES -keyboardOnTop YES \
+  -fullScreen YES -showJoystick YES -keyStrength 0

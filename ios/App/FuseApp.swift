@@ -23,9 +23,24 @@ struct FuseApp: App {
   @StateObject private var emulator = Emulator()
   @Environment(\.scenePhase) private var phase
 
+  /* The simulator can't be turned from a script: --landscape draws the
+     landscape window lying on its side, for the pictures of the test */
+  @ViewBuilder private var root: some View {
+    if ProcessInfo.processInfo.arguments.contains("--landscape") {
+      GeometryReader { window in
+        ContentView()
+          .frame(width: window.size.height, height: window.size.width)
+          .rotationEffect(.degrees(90))
+          .position(x: window.size.width / 2, y: window.size.height / 2)
+      }
+    } else {
+      ContentView()
+    }
+  }
+
   var body: some Scene {
     WindowGroup {
-      ContentView()
+      root
         .environmentObject(emulator)
         .onAppear { emulator.start() }
         .onOpenURL { emulator.open($0) }

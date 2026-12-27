@@ -22,9 +22,10 @@ jobs:
       - name: Tools
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
-          HOMEBREW_NO_INSTALL_UPGRADE: 1
-          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
-        run: brew install automake libtool pkg-config xcodegen
+        run: |
+          for tool in automake libtool pkgconf xcodegen; do
+            brew list "$tool" > /dev/null 2>&1 || brew install "$tool"
+          done
 
       - name: Engine
         run: ios/build-core.sh iphoneos
@@ -60,9 +61,10 @@ jobs:
       - name: Tools
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
-          HOMEBREW_NO_INSTALL_UPGRADE: 1
-          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
-        run: brew install automake libtool pkg-config xcodegen
+        run: |
+          for tool in automake libtool pkgconf xcodegen; do
+            brew list "$tool" > /dev/null 2>&1 || brew install "$tool"
+          done
 
       - name: Engine
         run: ios/build-core.sh iphonesimulator

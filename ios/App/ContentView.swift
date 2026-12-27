@@ -36,7 +36,7 @@ struct ContentView: View {
   @State private var settings = false
   @AppStorage("border") private var border = 0
   @AppStorage("sharp") private var sharp = true
-  @AppStorage("joystickSize") private var joystickSize = 0.5
+  @AppStorage("joystickScale") private var joystickScale = 1.0
   @AppStorage("joystickStrength") private var joystickStrength = 0.5
   @AppStorage("stayAwake") private var stayAwake = true
 
@@ -81,7 +81,7 @@ struct ContentView: View {
                 .frame(height: keyboardHeight)
             }
             if showJoystick {
-              JoystickView(size: joystickSize, strength: joystickStrength)
+              JoystickView(size: joystickScale, strength: joystickStrength)
             } else {
               Spacer(minLength: 0)
             }

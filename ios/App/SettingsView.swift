@@ -151,12 +151,15 @@ private struct SliderRow: View {
   let name: String
   @Binding var value: Double
   var range: ClosedRange<Double> = 0...1
+  /* 1 is the normal size, 100%; else 100% is the end of the range */
+  var ofNormal = false
   /* When it is let go */
   var ended: () -> Void = {}
 
   private var share: Int {
-    Int(((value - range.lowerBound) /
-         (range.upperBound - range.lowerBound) * 100).rounded())
+    if ofNormal { return Int((value * 100).rounded()) }
+    return Int(((value - range.lowerBound) /
+                (range.upperBound - range.lowerBound) * 100).rounded())
   }
 
   var body: some View {
@@ -166,7 +169,11 @@ private struct SliderRow: View {
         Spacer()
         Text("\(share)%").foregroundColor(.secondary).monospacedDigit()
       }
-      Slider(value: $value, in: range) { moving in
+      /* Steps of 5% make the normal size easy to find */
+      Slider(value: Binding(
+        get: { value },
+        set: { value = ofNormal ? ($0 * 20).rounded() / 20 : $0 }
+      ), in: range) { moving in
         if !moving { ended() }
       }
       .accessibilityLabel(T(name))
@@ -273,7 +280,7 @@ private struct KeyboardPage: View {
 
 private struct JoystickPage: View {
   @AppStorage("joystick") private var type = 2
-  @AppStorage("joystickSize") private var size = 0.5
+  @AppStorage("joystickScale") private var size = 1.0
   @AppStorage("joystickStrength") private var strength = 0.5
 
   var body: some View {
@@ -286,7 +293,8 @@ private struct JoystickPage: View {
       Text(T("None")).tag(0)
     }
     .onChange(of: type) { fuse_ios_set_joystick_type(Int32(type)) }
-    SliderRow(name: "Size on the screen", value: $size)
+    SliderRow(name: "Size on the screen", value: $size, range: 0.5...1.5,
+              ofNormal: true)
     SliderRow(name: "Strength on the screen", value: $strength)
   }
 }

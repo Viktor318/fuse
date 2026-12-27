@@ -23,7 +23,7 @@ enum Setting: String {
   case resume, stayAwake, smooth, border, sharp
   case speakerVolume, ayVolume, ayStereo
   case keyOpacity, click, clickVolume, vibration, vibrationStrength
-  case joystick, joystickSize, joystickStrength
+  case joystick, joystickScale, joystickStrength
   case startMachine, speed
   case autoLoad, fastLoad, loadingSound
 }
@@ -34,7 +34,7 @@ enum Settings {
     .speakerVolume: 50.0, .ayVolume: 50.0, .ayStereo: 1,
     .keyOpacity: 0.4, .click: false, .clickVolume: 0.5,
     .vibration: false, .vibrationStrength: 0.5,
-    .joystick: 2, .joystickSize: 0.5, .joystickStrength: 0.5,
+    .joystick: 2, .joystickScale: 1.0, .joystickStrength: 0.5,
     .startMachine: "", .speed: 100,
     .autoLoad: true, .fastLoad: true, .loadingSound: true,
   ]

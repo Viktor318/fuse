@@ -37,8 +37,9 @@ struct JoystickView: UIViewRepresentable {
 }
 
 final class JoystickUIView: UIView {
-  /* Both from 0 to 1 */
-  var size = 0.5 { didSet { if size != oldValue { setNeedsDisplay() } } }
+  /* 1 is the normal size */
+  var size = 1.0 { didSet { if size != oldValue { setNeedsDisplay() } } }
+  /* From 0 to 1 */
   var strength = 0.5 {
     didSet { if strength != oldValue { setNeedsDisplay() } }
   }
@@ -56,7 +57,7 @@ final class JoystickUIView: UIView {
 
   required init?(coder: NSCoder) { fatalError() }
 
-  private var radius: CGFloat { min(bounds.height / 2 - 8, 70 + 80 * CGFloat(size)) }
+  private var radius: CGFloat { min(bounds.height / 2 - 8, 110 * CGFloat(size)) }
   private var stick: CGPoint {
     CGPoint(x: radius + 24, y: bounds.maxY - radius - 8)
   }

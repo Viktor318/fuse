@@ -300,7 +300,6 @@ final class KeyboardUIView: UIView {
      are lighter, because the picture can have the same ones */
   private var red: UIColor { UIColor(rgb: over == nil ? 0xff574b : 0xffb8b8) }
   private var green: UIColor { UIColor(rgb: over == nil ? 0x62c93f : 0xb3ffb8) }
-  private var keyRed: UIColor { UIColor(rgb: over == nil ? 0xff8073 : 0xffb8b8) }
 
   override func draw(_ rect: CGRect) {
     let down = Set(touched.values).union(latched)
@@ -332,7 +331,7 @@ final class KeyboardUIView: UIView {
       let inner = body.insetBy(dx: 6, dy: 2)
       if key.symbol.isEmpty {
         write(key.main, in: inner, size: body.height * 0.3,
-              color: key.code == SpectrumKey.symbol ? keyRed : .white,
+              color: key.code == SpectrumKey.symbol ? red : .white,
               bold: true)
       } else if number {
         drawNumber(key, in: inner)
@@ -401,7 +400,7 @@ final class KeyboardUIView: UIView {
     write(key.symbol, in: CGRect(x: right.minX, y: right.midY,
                                  width: right.width - 2,
                                  height: right.height / 2),
-          size: inner.height * 0.42, color: keyRed, bold: true, align: .right)
+          size: inner.height * 0.42, color: red, bold: true, align: .right)
   }
 
   private func drawLetter(_ key: Key, in inner: CGRect) {
@@ -412,7 +411,7 @@ final class KeyboardUIView: UIView {
     write(key.symbol, in: CGRect(x: inner.minX + inner.width * 0.42,
                                  y: inner.minY,
                                  width: inner.width * 0.58, height: top),
-          size: inner.height * 0.36, color: keyRed, bold: true, align: .right)
+          size: inner.height * 0.36, color: red, bold: true, align: .right)
     write(key.keyword, in: CGRect(x: inner.minX, y: inner.minY + top,
                                   width: inner.width,
                                   height: inner.height - top),

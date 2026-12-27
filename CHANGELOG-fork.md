@@ -2,10 +2,14 @@
 
 **English** | [Magyar](CHANGELOG-fork.hu.md)
 
-Changes of this fork on top of Fuse 1.10.1 (until v1.10.0-hu.1: 1.10.0).
+Changes of this fork on top of Fuse 1.10.2 (until v1.10.1-hu.4:
+1.10.1, until v1.10.0-hu.1: 1.10.0).
 The changes of Fuse itself are in [ChangeLog](ChangeLog).
 
-## Unreleased
+## v1.10.2-hu.1 – 2026-12-27
+
+Now based on Fuse 1.10.2 (its changes are in [ChangeLog](ChangeLog)), with
+the later fixes of `master`.
 
 ### Hungarian translation
 

@@ -2,11 +2,14 @@
 
 [English](CHANGELOG-fork.md) | **Magyar**
 
-Ennek a változatnak a módosításai a Fuse 1.10.1-hez képest (a
-v1.10.0-hu.1-ig: 1.10.0). Magának a Fuse-nak a változásai a
+Ennek a változatnak a módosításai a Fuse 1.10.2-höz képest (a
+v1.10.1-hu.4-ig: 1.10.1, a v1.10.0-hu.1-ig: 1.10.0). Magának a Fuse-nak a változásai a
 [ChangeLog](ChangeLog) fájlban vannak (angolul).
 
-## Kiadatlan
+## v1.10.2-hu.1 – 2026-12-27
+
+Mostantól a Fuse 1.10.2-re épül (ennek változásai a [ChangeLog](ChangeLog)
+fájlban vannak), a kiadás utáni `master` javításaival együtt.
 
 ### Magyar fordítás
 

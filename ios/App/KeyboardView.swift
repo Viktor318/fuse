@@ -123,6 +123,14 @@ struct KeyboardView: UIViewRepresentable {
   }
 }
 
+private extension UIColor {
+  convenience init(rgb: UInt32) {
+    self.init(red: CGFloat(rgb >> 16 & 0xff) / 255,
+              green: CGFloat(rgb >> 8 & 0xff) / 255,
+              blue: CGFloat(rgb & 0xff) / 255, alpha: 1)
+  }
+}
+
 private struct Key {
   let code: Int32
   let main: String
@@ -147,12 +155,12 @@ final class KeyboardUIView: UIView {
     keys("""
       1~EDIT~!~BLUE~DEF FN
       2~CAPS LOCK~@~RED~FN
-      3~TRUE VID~#~MAGENTA~LINE
-      4~INV VID~$~GREEN~OPEN #
-      5~←~%~CYAN~CLOSE #
-      6~↓~&~YELLOW~MOVE
-      7~↑~'~WHITE~ERASE
-      8~→~(~~POINT
+      3~TRUE VIDEO~#~MAGENTA~LINE
+      4~INV. VIDEO~$~GREEN~OPEN #
+      5~⇦~%~CYAN~CLOSE #
+      6~⇩~&~YELLOW~MOVE
+      7~⇧~'~WHITE~ERASE
+      8~⇨~(~~POINT
       9~GRAPHICS~)~~CAT
       0~DELETE~_~BLACK~FORMAT
       """),
@@ -173,8 +181,8 @@ final class KeyboardUIView: UIView {
       S~SAVE~NOT~RESTORE~|
       D~DIM~STEP~DATA~\\
       F~FOR~TO~SGN~{
-      G~GOTO~THEN~ABS~}
-      H~GOSUB~↑~SQR~CIRCLE
+      G~GO TO~THEN~ABS~}
+      H~GO SUB~↑~SQR~CIRCLE
       J~LOAD~−~VAL~VAL$
       K~LIST~+~LEN~SCREEN$
       L~LET~=~USR~ATTR
@@ -204,7 +212,7 @@ final class KeyboardUIView: UIView {
   /* The letters can be read also when the keys are at their faintest */
   private var letters: CGFloat { 0.5 + CGFloat(over ?? 1) * 0.5 }
 
-  private static let background = UIColor(white: 0.1, alpha: 1)
+  private static let background = UIColor(rgb: 0x17181b)
 
   private var places: [(key: Key, area: CGRect)] = []
   private var touched: [UITouch: Int32] = [:]
@@ -249,7 +257,8 @@ final class KeyboardUIView: UIView {
 
   private func write(_ text: String, in area: CGRect, size: CGFloat,
                      color: UIColor, bold: Bool = false,
-                     align: NSTextAlignment = .center) {
+                     align: NSTextAlignment = .center,
+                     shadow: Bool = true) {
     guard !text.isEmpty else { return }
     let style = NSMutableParagraphStyle()
     style.alignment = align
@@ -262,13 +271,13 @@ final class KeyboardUIView: UIView {
         .font: UIFont.systemFont(ofSize: size, weight: bold ? .bold : .medium),
         .foregroundColor: color.withAlphaComponent(letters),
         .paragraphStyle: style]
-      if over != nil {
+      if over != nil && shadow {
         /* Readable on any colour of the picture */
-        let shadow = NSShadow()
-        shadow.shadowColor = UIColor.black
-        shadow.shadowBlurRadius = 3
-        shadow.shadowOffset = .zero
-        attributes[.shadow] = shadow
+        let dark = NSShadow()
+        dark.shadowColor = UIColor.black
+        dark.shadowBlurRadius = 3
+        dark.shadowOffset = .zero
+        attributes[.shadow] = dark
       }
       measured = (text as NSString).size(withAttributes: attributes)
       size *= 0.9
@@ -279,62 +288,135 @@ final class KeyboardUIView: UIView {
       withAttributes: attributes)
   }
 
+  /* The colours of the names above the numbers */
+  private static let inks: [String: UIColor] = [
+    "BLUE": UIColor(rgb: 0x5b6cf0), "RED": UIColor(rgb: 0xff3b36),
+    "MAGENTA": UIColor(rgb: 0xe052d2), "GREEN": UIColor(rgb: 0x35c94a),
+    "CYAN": UIColor(rgb: 0x3fd8e0), "YELLOW": UIColor(rgb: 0xf6ec2e),
+    "WHITE": .white, "BLACK": .black,
+  ]
+
+  /* On its own the keyboard has the colours of the 48K; over the picture they
+     are lighter, because the picture can have the same ones */
+  private var red: UIColor { UIColor(rgb: over == nil ? 0xff574b : 0xffb8b8) }
+  private var green: UIColor { UIColor(rgb: over == nil ? 0x62c93f : 0xb3ffb8) }
+  private var keyRed: UIColor { UIColor(rgb: over == nil ? 0xff8073 : 0xffb8b8) }
+
   override func draw(_ rect: CGRect) {
-    /* Lighter over the picture, which can have the same colours */
-    let red = over == nil
-      ? UIColor(red: 1, green: 0.35, blue: 0.35, alpha: 1)
-      : UIColor(red: 1, green: 0.72, blue: 0.72, alpha: 1)
-    let green = over == nil
-      ? UIColor(red: 0.35, green: 0.9, blue: 0.4, alpha: 1)
-      : UIColor(red: 0.7, green: 1, blue: 0.72, alpha: 1)
     let down = Set(touched.values).union(latched)
 
     for (key, area) in places {
-      let cell = area.insetBy(dx: 3, dy: 1)
-      let label = cell.height * 0.17
-      let body = CGRect(x: cell.minX, y: cell.minY + label,
-                        width: cell.width, height: cell.height - 2 * label)
-      let shape = UIBezierPath(roundedRect: body, cornerRadius: 6)
-      if let over = over {
-        (down.contains(key.code) ? UIColor(white: 1, alpha: 0.6)
-                                 : UIColor(white: 0, alpha: CGFloat(over) * 0.9))
-          .setFill()
-        shape.fill()
-        UIColor(white: 1, alpha: 0.2 + CGFloat(over) * 0.4).setStroke()
-        shape.stroke()
+      let cell = area.insetBy(dx: 4, dy: 1)
+      let number = key.main.count == 1 && key.main.first!.isNumber
+      /* The numbers have two lines above them */
+      let label = cell.height * (number ? 0.15 : 0.17)
+      let above = number ? 2 * label : label
+      let body = CGRect(x: cell.minX, y: cell.minY + above,
+                        width: cell.width,
+                        height: cell.height - above - label)
+      drawBody(body, down: down.contains(key.code))
+
+      let line = CGRect(x: cell.minX + 2, y: cell.minY,
+                        width: cell.width - 4, height: label)
+      if number {
+        drawInk(key.above, in: line)
+        write(key.keyword, in: line.offsetBy(dx: 0, dy: label),
+              size: label * 0.82, color: .white, bold: true, align: .left)
       } else {
-        (down.contains(key.code) ? UIColor(white: 0.55, alpha: 1)
-                                 : UIColor(white: 0.27, alpha: 1)).setFill()
-        shape.fill()
+        write(key.above, in: line, size: label * 0.82, color: green,
+              bold: true, align: .left)
       }
+      write(key.below, in: line.offsetBy(dx: 0, dy: cell.height - label),
+            size: label * 0.82, color: red, bold: true, align: .left)
 
-      write(key.above, in: CGRect(x: cell.minX, y: cell.minY,
-                                  width: cell.width, height: label),
-            size: label * 0.8, color: green)
-      write(key.below, in: CGRect(x: cell.minX, y: cell.maxY - label,
-                                  width: cell.width, height: label),
-            size: label * 0.8, color: red)
-
-      let inner = body.insetBy(dx: 5, dy: 1)
+      let inner = body.insetBy(dx: 6, dy: 2)
       if key.symbol.isEmpty {
-        write(key.main, in: inner, size: body.height * 0.32, color: .white,
+        write(key.main, in: inner, size: body.height * 0.3,
+              color: key.code == SpectrumKey.symbol ? keyRed : .white,
               bold: true)
+      } else if number {
+        drawNumber(key, in: inner)
       } else {
-        let top = body.height * 0.62
-        write(key.main, in: CGRect(x: inner.minX, y: inner.minY,
-                                   width: inner.width * 0.45, height: top),
-              size: body.height * 0.52, color: .white, bold: true,
-              align: .left)
-        write(key.symbol, in: CGRect(x: inner.minX + inner.width * 0.45,
-                                     y: inner.minY,
-                                     width: inner.width * 0.55, height: top),
-              size: body.height * 0.34, color: red, bold: true, align: .right)
-        write(key.keyword, in: CGRect(x: inner.minX, y: inner.minY + top,
-                                      width: inner.width,
-                                      height: inner.height - top),
-              size: body.height * 0.24, color: UIColor(white: 0.85, alpha: 1))
+        drawLetter(key, in: inner)
       }
     }
+  }
+
+  private func drawBody(_ body: CGRect, down: Bool) {
+    let shape = UIBezierPath(roundedRect: body, cornerRadius: 5)
+    if let over = over {
+      (down ? UIColor(white: 1, alpha: 0.6)
+            : UIColor(white: 0, alpha: CGFloat(over) * 0.9)).setFill()
+      shape.fill()
+      UIColor(white: 1, alpha: 0.2 + CGFloat(over) * 0.4).setStroke()
+    } else {
+      UIColor(rgb: down ? 0x86a5ae : 0x48666e).setFill()
+      shape.fill()
+      UIColor(rgb: 0x5d7d86).setStroke()
+    }
+    shape.stroke()
+  }
+
+  /* The name of a colour in that colour */
+  private func drawInk(_ name: String, in line: CGRect) {
+    let size = line.height * 0.82
+    if name == "BLACK" {
+      /* On white, or it couldn't be seen */
+      let font = UIFont.systemFont(ofSize: size, weight: .bold)
+      let width = (name as NSString).size(withAttributes: [.font: font]).width
+      UIColor(white: 1, alpha: letters).setFill()
+      UIRectFill(CGRect(x: line.minX - 2, y: line.minY + 1,
+                        width: min(width + 4, line.width + 4),
+                        height: line.height - 1))
+    }
+    write(name, in: line, size: size, color: KeyboardUIView.inks[name] ?? green,
+          bold: true, align: .left, shadow: name != "BLACK")
+  }
+
+  /* The number, the graphic character and the symbol */
+  private func drawNumber(_ key: Key, in inner: CGRect) {
+    write(key.main, in: CGRect(x: inner.minX, y: inner.minY,
+                               width: inner.width * 0.5, height: inner.height),
+          size: inner.height * 0.62, color: .white, bold: true, align: .left)
+
+    let right = CGRect(x: inner.midX, y: inner.minY,
+                       width: inner.width / 2, height: inner.height)
+    let value = key.main.first!.wholeNumberValue ?? 0
+    let half = (inner.height * 0.19).rounded()
+    if (1...8).contains(value) {
+      /* The bits of the character: top right, top left, bottom right, bottom
+         left; 8 has none of them. The ink is the key, the paper is white. */
+      let box = CGRect(x: right.maxX - 2 * half - 2, y: right.minY + 2,
+                       width: 2 * half, height: 2 * half)
+      UIColor(white: 1, alpha: letters).setFill()
+      for (bit, x, y) in [(1, half, 0), (2, 0, 0), (4, half, half),
+                          (8, 0, half)] as [(Int, CGFloat, CGFloat)]
+      where value & 7 & bit == 0 {
+        UIRectFill(CGRect(x: box.minX + x, y: box.minY + y,
+                          width: half, height: half))
+      }
+      UIColor(white: 1, alpha: letters).setStroke()
+      UIBezierPath(rect: box).stroke()
+    }
+    write(key.symbol, in: CGRect(x: right.minX, y: right.midY,
+                                 width: right.width - 2,
+                                 height: right.height / 2),
+          size: inner.height * 0.42, color: keyRed, bold: true, align: .right)
+  }
+
+  private func drawLetter(_ key: Key, in inner: CGRect) {
+    let top = inner.height * 0.62
+    write(key.main, in: CGRect(x: inner.minX, y: inner.minY,
+                               width: inner.width * 0.42, height: top),
+          size: inner.height * 0.55, color: .white, bold: true, align: .left)
+    write(key.symbol, in: CGRect(x: inner.minX + inner.width * 0.42,
+                                 y: inner.minY,
+                                 width: inner.width * 0.58, height: top),
+          size: inner.height * 0.36, color: keyRed, bold: true, align: .right)
+    write(key.keyword, in: CGRect(x: inner.minX, y: inner.minY + top,
+                                  width: inner.width,
+                                  height: inner.height - top),
+          size: inner.height * 0.29, color: .white, bold: true, align: .right)
   }
 
   // MARK: Touches

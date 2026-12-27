@@ -325,8 +325,13 @@ final class KeyboardUIView: UIView {
                         width: cell.width - 4, height: label)
       if number {
         drawInk(key.above, in: line)
-        write(key.keyword, in: line.offsetBy(dx: 0, dy: label),
-              size: label * 0.82, color: .white, bold: true, align: .left)
+        let second = line.offsetBy(dx: 0, dy: label)
+        if let arrow = Arrow(rawValue: key.keyword) {
+          drawArrow(arrow, in: second)
+        } else {
+          write(key.keyword, in: second, size: label * 0.82, color: .white,
+                bold: true, align: .left)
+        }
       } else {
         write(key.above, in: line, size: label * 0.82, color: green,
               bold: true, align: .left)
@@ -357,6 +362,46 @@ final class KeyboardUIView: UIView {
     UIColor(rgb: over == nil ? 0x5d7d86 : 0x9dbbc4)
       .withAlphaComponent(over == nil ? 1 : 0.3 + strength * 0.4).setStroke()
     shape.stroke()
+  }
+
+  /* The arrows above 5 to 8, in outline as on the 48K; those of the font are
+     too small */
+  private enum Arrow: String {
+    case left = "⇦", down = "⇩", up = "⇧", right = "⇨"
+  }
+
+  private func drawArrow(_ arrow: Arrow, in line: CGRect) {
+    let height = line.height * 0.82
+    let flat = arrow == .left || arrow == .right
+    let width = height * (flat ? 1.85 : 1.7)
+    /* How far along the arrow, from the point, and how far across it */
+    let outline: [(along: CGFloat, across: CGFloat)] = [
+      (0, 0.5), (0.58, 0), (0.58, 0.27), (1, 0.27),
+      (1, 0.73), (0.58, 0.73), (0.58, 1),
+    ]
+    let path = UIBezierPath()
+    for (index, point) in outline.enumerated() {
+      let x: CGFloat, y: CGFloat
+      switch arrow {
+      case .left: (x, y) = (point.along, point.across)
+      case .right: (x, y) = (1 - point.along, point.across)
+      case .up: (x, y) = (point.across, point.along)
+      case .down: (x, y) = (point.across, 1 - point.along)
+      }
+      let place = CGPoint(x: line.minX + 1 + x * width,
+                          y: line.midY - height / 2 + y * height)
+      if index == 0 { path.move(to: place) } else { path.addLine(to: place) }
+    }
+    path.close()
+    path.lineJoinStyle = .round
+    if over != nil {
+      UIColor(white: 0, alpha: 0.6).setStroke()
+      path.lineWidth = 4
+      path.stroke()
+    }
+    UIColor(white: 1, alpha: letters).setStroke()
+    path.lineWidth = max(1.2, height * 0.12)
+    path.stroke()
   }
 
   /* The name of a colour in that colour */

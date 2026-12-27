@@ -1,0 +1,39 @@
+# The application for the iPad, built on Codemagic. Start it there by hand:
+# there is no trigger, so a push alone uses no minutes. The run in the
+# simulator is on GitHub (.github/workflows/ios.yml).
+workflows:
+  fuse-ipad:
+    name: Fuse iPad
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      # The version the application was tested with; the interface can look
+      # different when built with a newer one
+      xcode: "16.4"
+      vars:
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    scripts:
+      - name: Tools
+        script: |
+          for tool in automake libtool pkgconf xcodegen; do
+            brew list "$tool" > /dev/null 2>&1 || brew install "$tool"
+          done
+      - name: Engine
+        script: ios/build-core.sh iphoneos
+      - name: Application (not signed)
+        script: |
+          set -e
+          cd ios
+          xcodegen generate
+          xcodebuild -project Fuse.xcodeproj -scheme Fuse -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO -quiet build
+          rm -rf build/ipa
+          mkdir -p build/ipa/Payload
+          cp -R build/device/Build/Products/Release-iphoneos/Fuse.app build/ipa/Payload/
+          ( cd build/ipa && zip -qr ../Fuse-iPad.ipa Payload )
+          ls -l build/Fuse-iPad.ipa
+    artifacts:
+      - ios/build/Fuse-iPad.ipa
+      - ios/build/iphoneos/*/config.log

@@ -43,6 +43,7 @@ struct OverlayKeyboardView: View {
           Image(systemName: "circle.dotted")
         }
         .font(.footnote)
+        .shadow(color: .black, radius: 2)
         .padding(.vertical, area.size.height * 0.08)
         .frame(width: side)
 
@@ -60,7 +61,6 @@ struct OverlayKeyboardView: View {
         .frame(width: side)
       }
       .foregroundColor(.white)
-      .shadow(color: .black, radius: 2)
     }
   }
 }
@@ -79,19 +79,21 @@ private struct StrengthSlider: View {
           .frame(width: 8)
         Circle().fill(.white)
           .frame(width: knob, height: knob)
-          .offset(y: (1 - value) * way)
+          .offset(y: (1 - CGFloat(value)) * way)
       }
       .frame(maxWidth: .infinity)
       .contentShape(Rectangle())
-      .gesture(DragGesture(minimumDistance: 0).onChanged {
-        value = min(1, max(0, 1 - ($0.location.y - knob / 2) / way))
+      .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+        let place: CGFloat = (drag.location.y - knob / 2) / way
+        value = min(1.0, max(0.0, 1.0 - Double(place)))
       })
     }
     .accessibilityElement()
     .accessibilityLabel(T("Strength of the keys"))
     .accessibilityValue("\(Int((value * 100).rounded())) %")
-    .accessibilityAdjustableAction {
-      value = min(1, max(0, value + ($0 == .increment ? 0.1 : -0.1)))
+    .accessibilityAdjustableAction { direction in
+      let step: Double = direction == .increment ? 0.1 : -0.1
+      value = min(1.0, max(0.0, value + step))
     }
   }
 }
@@ -186,7 +188,7 @@ final class KeyboardUIView: UIView {
   }
 
   /* The letters can be read also when the keys are at their faintest */
-  private var letters: CGFloat { over.map { 0.5 + $0 * 0.5 } ?? 1 }
+  private var letters: CGFloat { 0.5 + CGFloat(over ?? 1) * 0.5 }
 
   private static let background = UIColor(white: 0.1, alpha: 1)
 
@@ -276,10 +278,10 @@ final class KeyboardUIView: UIView {
       let shape = UIBezierPath(roundedRect: body, cornerRadius: 6)
       if let over = over {
         (down.contains(key.code) ? UIColor(white: 1, alpha: 0.6)
-                                 : UIColor(white: 0, alpha: over * 0.9))
+                                 : UIColor(white: 0, alpha: CGFloat(over) * 0.9))
           .setFill()
         shape.fill()
-        UIColor(white: 1, alpha: 0.2 + over * 0.4).setStroke()
+        UIColor(white: 1, alpha: 0.2 + CGFloat(over) * 0.4).setStroke()
         shape.stroke()
       } else {
         (down.contains(key.code) ? UIColor(white: 0.55, alpha: 1)

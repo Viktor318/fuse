@@ -1,0 +1,31 @@
+# The iPad edition: the engine, the application and a run in the simulator
+name: iPad
+
+on:
+  push:
+    branches: [ios]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Tools
+        run: brew install automake libtool pkg-config
+
+      - name: Engine for the device
+        run: ios/build-core.sh iphoneos
+
+      - name: Engine for the simulator
+        run: ios/build-core.sh iphonesimulator
+
+      - name: Logs of a failed configure
+        if: failure()
+        run: tail -n 60 ios/build/*/*/config.log || true

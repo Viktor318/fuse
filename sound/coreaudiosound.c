@@ -25,6 +25,7 @@
 #include <unistd.h>
 
 #include <AvailabilityMacros.h>
+#include <TargetConditionals.h>
 #include <AudioToolbox/AudioToolbox.h>
 
 #include "machine.h"
@@ -186,6 +187,31 @@ static int audio_unit_initialized;
 /* A failed teardown must not permit reinitialization of live FIFO storage. */
 static int audio_teardown_failed;
 
+#if TARGET_OS_IPHONE
+
+/* iOS has no HAL devices: the remote I/O unit plays on the current route of
+   the audio session. The application sets up the session and tells its rate
+   and I/O buffer size before sound starts. */
+#define COREAUDIO_OUTPUT_SUBTYPE kAudioUnitSubType_RemoteIO
+
+static double session_sample_rate = 48000;
+static UInt32 session_buffer_frames = 512;
+
+void coreaudio_set_session( double rate, unsigned int buffer_frames );
+
+void
+coreaudio_set_session( double rate, unsigned int buffer_frames )
+{
+  if( isfinite( rate ) && rate >= 8000 && rate <= 192000 )
+    session_sample_rate = rate;
+  if( buffer_frames >= 64 && buffer_frames <= 4096 )
+    session_buffer_frames = buffer_frames;
+}
+
+#else			/* #if TARGET_OS_IPHONE */
+
+#define COREAUDIO_OUTPUT_SUBTYPE kAudioUnitSubType_DefaultOutput
+
 /* Get the default output device for the HAL. */
 static int
 get_default_output_device( AudioDeviceID *device )
@@ -228,6 +254,8 @@ get_default_sample_rate( AudioDeviceID device, Float64 *rate )
   return 0;
 }
 
+#endif			/* #if TARGET_OS_IPHONE */
+
 void
 sound_lowlevel_end( void )
 {
@@ -267,10 +295,12 @@ int
 sound_lowlevel_init( const char *dev, int *freqptr, int *stereoptr )
 {
   OSStatus err;
+#if !TARGET_OS_IPHONE
   AudioDeviceID device = kAudioObjectUnknown;
+#endif
   AudioComponent component;
   AudioComponentDescription desc = {
-    kAudioUnitType_Output, kAudioUnitSubType_DefaultOutput,
+    kAudioUnitType_Output, COREAUDIO_OUTPUT_SUBTYPE,
     kAudioUnitManufacturer_Apple, 0, 0
   };
   AURenderCallbackStruct input = { coreaudiowrite, NULL };
@@ -278,10 +308,12 @@ sound_lowlevel_init( const char *dev, int *freqptr, int *stereoptr )
   unsigned int capacity_frames;
   UInt32 demand = 0, property_size;
   int envelope_ok = 0;
+#if !TARGET_OS_IPHONE
   AudioObjectPropertyAddress buffer_address = {
     kAudioDevicePropertyBufferFrameSize, kAudioObjectPropertyScopeGlobal,
     COREAUDIO_PROPERTY_ELEMENT_MAIN
   };
+#endif
   int error;
   (void)dev;
 
@@ -289,8 +321,12 @@ sound_lowlevel_init( const char *dev, int *freqptr, int *stereoptr )
     ui_error( UI_ERROR_ERROR, "Previous audio output has not been disposed" );
     return 1;
   }
+#if TARGET_OS_IPHONE
+  device_format.mSampleRate = session_sample_rate;
+#else
   if( get_default_output_device( &device ) ||
       get_default_sample_rate( device, &device_format.mSampleRate ) ) return 1;
+#endif
   if( !isfinite( device_format.mSampleRate ) ||
       device_format.mSampleRate < 1 || device_format.mSampleRate > INT_MAX ) {
     ui_error( UI_ERROR_ERROR, "Invalid audio sample rate" );
@@ -369,8 +405,13 @@ sound_lowlevel_init( const char *dev, int *freqptr, int *stereoptr )
   /* Bound each client input pull (QA1533), not merely the largest request
      observed so far. Read back before and after initialization. */
   property_size = sizeof( demand );
+#if TARGET_OS_IPHONE
+  demand = 4096;	/* What the system may ask for with the screen locked */
+  err = noErr;
+#else
   err = AudioObjectGetPropertyData( device, &buffer_address, 0, NULL,
                                     &property_size, &demand );
+#endif
   if( !err && property_size == sizeof( demand ) && demand ) {
     err = AudioUnitSetProperty( output_unit,
             kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global,
@@ -396,6 +437,10 @@ sound_lowlevel_init( const char *dev, int *freqptr, int *stereoptr )
             0, &demand, &property_size );
     envelope_ok = !err && property_size == sizeof( demand ) && demand &&
                  demand <= INT_MAX / device_format.mBytesPerFrame;
+#if TARGET_OS_IPHONE
+    /* Pace for the usual request; the limit above is larger than the FIFO */
+    demand = session_buffer_frames;
+#endif
   }
   if( !envelope_ok ) {
     demand = 0;

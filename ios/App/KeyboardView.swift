@@ -138,6 +138,10 @@ private struct Key {
      extended mode, below with Symbol Shift too */
   var keyword = "", symbol = "", above = "", below = ""
   var width: CGFloat = 1
+
+  var isNumber: Bool { main.count == 1 && main.first!.isNumber }
+  /* STOP, AND: a word with Symbol Shift, not a sign */
+  var hasWord: Bool { symbol.count > 1 && symbol.first!.isLetter }
 }
 
 final class KeyboardUIView: UIView {
@@ -214,7 +218,27 @@ final class KeyboardUIView: UIView {
 
   private static let background = UIColor(rgb: 0x17181b)
 
-  private var places: [(key: Key, area: CGRect)] = []
+  /* area: where a touch is for the key; body: the key itself */
+  private var places: [(key: Key, area: CGRect, body: CGRect)] = []
+
+  /* The sizes below are for a keyboard of this height; on the smaller iPads
+     all of them are smaller */
+  static let fullHeight: CGFloat = 421
+  private static let keyHeight: CGFloat = 66
+  /* A line of text above or below the keys */
+  private static let lineHeight: CGFloat = 16.6
+
+  /* The size of the texts: the same everywhere in each of these groups, so
+     the longest text of the group decides it */
+  private struct Sizes {
+    var scale: CGFloat = 1
+    var letter: CGFloat = 33.5	// and the numbers
+    var sign: CGFloat = 27.5	// ! @ <= and the others in red
+    var word: CGFloat = 18	// PLOT, STOP, CAPS SHIFT
+    var wide: CGFloat = 22	// ENTER, SPACE
+    var label: CGFloat = 14.2	// above and below the keys
+  }
+  private var sizes = Sizes()
   private var touched: [UITouch: Int32] = [:]
   /* Shifts stay down after a tap, until the next key */
   private var latched = Set<Int32>()
@@ -234,57 +258,110 @@ final class KeyboardUIView: UIView {
   override func layoutSubviews() {
     super.layoutSubviews()
     places = []
-    let height = bounds.height / CGFloat(KeyboardUIView.rows.count)
-    /* Each row a little to the right, as on the machine */
-    let shift: [CGFloat] = [0, 0.4, 0.55, 0]
-    let unit = bounds.width / 10.6
+    guard bounds.width > 0 && bounds.height > 0 else { return }
+    let scale = bounds.height / KeyboardUIView.fullHeight
+    let line = KeyboardUIView.lineHeight * scale
+    let height = KeyboardUIView.keyHeight * scale
+    /* The bottom row is as wide as the keyboard; the others are a little to
+       the right, as on the machine. The space on the left of the numbers is
+       the same as on the right of the row below them. */
+    let unit = bounds.width / 10.5
+    let shift: [CGFloat] = [0.15, 0.35, 0.5, 0]
+    var y: CGFloat = 0
     for (row, keys) in KeyboardUIView.rows.enumerated() {
-      let total = keys.reduce(0) { $0 + $1.width }
-      let start = min(shift[row], 10.6 - total)
-      /* The bottom row is as wide as the keyboard */
-      let size = row == 3 ? bounds.width / total : unit
-      var x = row == 3 ? 0 : start * unit
+      /* The numbers have two lines above them */
+      let above = (row == 0 ? 2 : 1) * line + scale
+      let whole = above + height + line + scale
+      var x = shift[row] * unit
       for key in keys {
-        places.append((key, CGRect(x: x, y: CGFloat(row) * height,
-                                   width: key.width * size, height: height)))
-        x += key.width * size
+        let area = CGRect(x: x, y: y, width: key.width * unit, height: whole)
+        places.append((key, area,
+                       CGRect(x: area.minX + 4 * scale, y: y + above,
+                              width: area.width - 8 * scale, height: height)))
+        x += area.width
+      }
+      y += whole
+    }
+    measure(scale)
+    setNeedsDisplay()
+  }
+
+  private func measure(_ scale: CGFloat) {
+    var labels: [(String, CGFloat)] = [], words: [(String, CGFloat)] = []
+    var signs: [(String, CGFloat)] = [], wide: [(String, CGFloat)] = []
+    let full = Sizes()
+    let letter = full.letter * scale
+    for (key, _, body) in places {
+      let inner = body.width - 10 * scale
+      labels += [(key.above, body.width - 4 * scale),
+                 (key.below, body.width - 4 * scale)]
+      if key.isNumber {
+        if Arrow(rawValue: key.keyword) == nil {
+          labels.append((key.keyword, body.width - 4 * scale))
+        }
+      } else if key.symbol.isEmpty {
+        let lines = key.main.split(separator: " ").map(String.init)
+        if lines.count > 1 {
+          words += lines.map { ($0, inner) }
+        } else {
+          wide.append((key.main, inner))
+        }
+      } else {
+        words.append((key.keyword, inner))
+        let beside = inner - 4 * scale -
+          KeyboardUIView.width(of: key.main, size: letter)
+        if key.hasWord {
+          words.append((key.symbol, beside))
+        } else {
+          signs.append((key.symbol, beside))
+        }
       }
     }
-    setNeedsDisplay()
+    sizes = Sizes(scale: scale, letter: letter,
+                  sign: KeyboardUIView.fit(full.sign * scale, signs),
+                  word: KeyboardUIView.fit(full.word * scale, words),
+                  wide: KeyboardUIView.fit(full.wide * scale, wide),
+                  label: KeyboardUIView.fit(full.label * scale, labels))
+  }
+
+  private static func width(of text: String, size: CGFloat) -> CGFloat {
+    let font = UIFont.systemFont(ofSize: size, weight: .bold)
+    return (text as NSString).size(withAttributes: [.font: font]).width
+  }
+
+  /* The largest size, up to the given one, at which each text fits its
+     width */
+  private static func fit(_ size: CGFloat, _ texts: [(String, CGFloat)])
+    -> CGFloat {
+    var size = size
+    for (text, room) in texts {
+      while size > 4 && width(of: text, size: size) > room { size *= 0.99 }
+    }
+    return size
   }
 
   // MARK: Drawing
 
   private func write(_ text: String, in area: CGRect, size: CGFloat,
-                     color: UIColor, bold: Bool = false,
-                     align: NSTextAlignment = .center,
+                     color: UIColor, align: NSTextAlignment = .center,
                      shadow: Bool = true) {
     guard !text.isEmpty else { return }
-    let style = NSMutableParagraphStyle()
-    style.alignment = align
-    var size = size
-    var attributes: [NSAttributedString.Key: Any] = [:]
-    var measured = CGSize.zero
-    /* Smaller until it fits */
-    repeat {
-      attributes = [
-        .font: UIFont.systemFont(ofSize: size, weight: bold ? .bold : .medium),
-        .foregroundColor: color.withAlphaComponent(letters),
-        .paragraphStyle: style]
-      if over != nil && shadow {
-        /* Readable on any colour of the picture */
-        let dark = NSShadow()
-        dark.shadowColor = UIColor.black
-        dark.shadowBlurRadius = 3
-        dark.shadowOffset = .zero
-        attributes[.shadow] = dark
-      }
-      measured = (text as NSString).size(withAttributes: attributes)
-      size *= 0.9
-    } while measured.width > area.width && size > 4
+    var attributes: [NSAttributedString.Key: Any] = [
+      .font: UIFont.systemFont(ofSize: size, weight: .bold),
+      .foregroundColor: color.withAlphaComponent(letters)]
+    if over != nil && shadow {
+      /* Readable on any colour of the picture */
+      let dark = NSShadow()
+      dark.shadowColor = UIColor.black
+      dark.shadowBlurRadius = 3
+      dark.shadowOffset = .zero
+      attributes[.shadow] = dark
+    }
+    let measured = (text as NSString).size(withAttributes: attributes)
+    let free = area.width - measured.width
+    let x = align == .left ? 0 : align == .right ? free : free / 2
     (text as NSString).draw(
-      in: CGRect(x: area.minX, y: area.midY - measured.height / 2,
-                 width: area.width, height: measured.height),
+      at: CGPoint(x: area.minX + x, y: area.midY - measured.height / 2),
       withAttributes: attributes)
   }
 
@@ -310,41 +387,32 @@ final class KeyboardUIView: UIView {
       UIRectFill(bounds)
     }
 
-    for (key, area) in places {
-      let cell = area.insetBy(dx: 4, dy: 1)
-      let number = key.main.count == 1 && key.main.first!.isNumber
-      /* The numbers have two lines above them */
-      let label = cell.height * (number ? 0.15 : 0.17)
-      let above = number ? 2 * label : label
-      let body = CGRect(x: cell.minX, y: cell.minY + above,
-                        width: cell.width,
-                        height: cell.height - above - label)
+    let scale = sizes.scale
+    let height = KeyboardUIView.lineHeight * scale
+    for (key, _, body) in places {
       drawBody(body, down: down.contains(key.code))
 
-      let line = CGRect(x: cell.minX + 2, y: cell.minY,
-                        width: cell.width - 4, height: label)
-      if number {
-        drawInk(key.above, in: line)
-        let second = line.offsetBy(dx: 0, dy: label)
+      let line = CGRect(x: body.minX + 2 * scale, y: body.minY - height,
+                        width: body.width - 4 * scale, height: height)
+      if key.isNumber {
+        drawInk(key.above, in: line.offsetBy(dx: 0, dy: -height))
         if let arrow = Arrow(rawValue: key.keyword) {
-          drawArrow(arrow, in: second)
+          drawArrow(arrow, in: line)
         } else {
-          write(key.keyword, in: second, size: label * 0.82, color: .white,
-                bold: true, align: .left)
+          write(key.keyword, in: line, size: sizes.label, color: .white,
+                align: .left)
         }
       } else {
-        write(key.above, in: line, size: label * 0.82, color: green,
-              bold: true, align: .left)
+        write(key.above, in: line, size: sizes.label, color: green,
+              align: .left)
       }
-      write(key.below, in: line.offsetBy(dx: 0, dy: cell.height - label),
-            size: label * 0.82, color: red, bold: true, align: .left)
+      write(key.below, in: line.offsetBy(dx: 0, dy: height + body.height),
+            size: sizes.label, color: red, align: .left)
 
-      let inner = body.insetBy(dx: 6, dy: 2)
+      let inner = body.insetBy(dx: 5 * scale, dy: 0)
       if key.symbol.isEmpty {
-        write(key.main, in: inner, size: body.height * 0.3,
-              color: key.code == SpectrumKey.symbol ? red : .white,
-              bold: true)
-      } else if number {
+        drawName(key, in: inner)
+      } else if key.isNumber {
         drawNumber(key, in: inner)
       } else {
         drawLetter(key, in: inner)
@@ -371,7 +439,7 @@ final class KeyboardUIView: UIView {
   }
 
   private func drawArrow(_ arrow: Arrow, in line: CGRect) {
-    let height = line.height * 0.82
+    let height = sizes.label
     let flat = arrow == .left || arrow == .right
     let width = height * (flat ? 1.85 : 1.7)
     /* How far along the arrow, from the point, and how far across it */
@@ -406,34 +474,48 @@ final class KeyboardUIView: UIView {
 
   /* The name of a colour in that colour */
   private func drawInk(_ name: String, in line: CGRect) {
-    let size = line.height * 0.82
     if name == "BLACK" {
       /* On white, or it couldn't be seen */
-      let font = UIFont.systemFont(ofSize: size, weight: .bold)
-      let width = (name as NSString).size(withAttributes: [.font: font]).width
+      let width = KeyboardUIView.width(of: name, size: sizes.label)
       UIColor(white: 1, alpha: letters).setFill()
       UIRectFill(CGRect(x: line.minX - 2, y: line.minY + 1,
-                        width: min(width + 4, line.width + 4),
-                        height: line.height - 1))
+                        width: width + 4, height: line.height - 1))
     }
-    write(name, in: line, size: size, color: KeyboardUIView.inks[name] ?? green,
-          bold: true, align: .left, shadow: name != "BLACK")
+    write(name, in: line, size: sizes.label,
+          color: KeyboardUIView.inks[name] ?? green, align: .left,
+          shadow: name != "BLACK")
+  }
+
+  /* A line of the key, its middle at this part of the height */
+  private func line(_ part: CGFloat, of inner: CGRect) -> CGRect {
+    CGRect(x: inner.minX, y: inner.minY + inner.height * part,
+           width: inner.width, height: 0)
+  }
+
+  /* ENTER and SPACE; CAPS SHIFT and SYMBOL SHIFT in two lines */
+  private func drawName(_ key: Key, in inner: CGRect) {
+    let lines = key.main.split(separator: " ").map(String.init)
+    let size = lines.count > 1 ? sizes.word : sizes.wide
+    for (index, text) in lines.enumerated() {
+      let place = CGFloat(index) - CGFloat(lines.count - 1) / 2
+      write(text, in: line(0.5, of: inner).offsetBy(dx: 0,
+                                                    dy: place * size * 1.2),
+            size: size, color: key.code == SpectrumKey.symbol ? red : .white)
+    }
   }
 
   /* The number, the graphic character and the symbol */
   private func drawNumber(_ key: Key, in inner: CGRect) {
-    write(key.main, in: CGRect(x: inner.minX, y: inner.minY,
-                               width: inner.width * 0.5, height: inner.height),
-          size: inner.height * 0.62, color: .white, bold: true, align: .left)
+    write(key.main, in: line(0.5, of: inner), size: sizes.letter,
+          color: .white, align: .left)
 
-    let right = CGRect(x: inner.midX, y: inner.minY,
-                       width: inner.width / 2, height: inner.height)
     let value = key.main.first!.wholeNumberValue ?? 0
-    let half = (inner.height * 0.19).rounded()
+    let half = (inner.height * 0.18).rounded()
     if (1...8).contains(value) {
       /* The bits of the character: top right, top left, bottom right, bottom
          left; 8 has none of them. The ink is the key, the paper is white. */
-      let box = CGRect(x: right.maxX - 2 * half - 2, y: right.minY + 2,
+      let box = CGRect(x: inner.maxX - 2 * half - 1,
+                       y: inner.minY + 4 * sizes.scale,
                        width: 2 * half, height: 2 * half)
       UIColor(white: 1, alpha: letters).setFill()
       for (bit, x, y) in [(1, half, 0), (2, 0, 0), (4, half, half),
@@ -445,25 +527,18 @@ final class KeyboardUIView: UIView {
       UIColor(white: 1, alpha: letters).setStroke()
       UIBezierPath(rect: box).stroke()
     }
-    write(key.symbol, in: CGRect(x: right.minX, y: right.midY,
-                                 width: right.width - 2,
-                                 height: right.height / 2),
-          size: inner.height * 0.42, color: red, bold: true, align: .right)
+    write(key.symbol, in: line(0.71, of: inner), size: sizes.sign,
+          color: red, align: .right)
   }
 
   private func drawLetter(_ key: Key, in inner: CGRect) {
-    let top = inner.height * 0.62
-    write(key.main, in: CGRect(x: inner.minX, y: inner.minY,
-                               width: inner.width * 0.42, height: top),
-          size: inner.height * 0.55, color: .white, bold: true, align: .left)
-    write(key.symbol, in: CGRect(x: inner.minX + inner.width * 0.42,
-                                 y: inner.minY,
-                                 width: inner.width * 0.58, height: top),
-          size: inner.height * 0.36, color: red, bold: true, align: .right)
-    write(key.keyword, in: CGRect(x: inner.minX, y: inner.minY + top,
-                                  width: inner.width,
-                                  height: inner.height - top),
-          size: inner.height * 0.29, color: .white, bold: true, align: .right)
+    write(key.main, in: line(0.34, of: inner), size: sizes.letter,
+          color: .white, align: .left)
+    write(key.symbol, in: line(0.34, of: inner),
+          size: key.hasWord ? sizes.word : sizes.sign, color: red,
+          align: .right)
+    write(key.keyword, in: line(0.8, of: inner), size: sizes.word,
+          color: .white, align: .right)
   }
 
   // MARK: Touches

@@ -56,6 +56,14 @@ CROSS=( --build="$(uname -m | sed s/arm64/aarch64/)-apple-darwin$(uname -r)"
 
 mkdir -p "$OUT/libspectrum" "$OUT/fuse" "$SRC"
 
+# For the About window, see project.yml
+cat > "$ROOT/ios/build/version.xcconfig" <<END
+FUSE_ENGINE_VERSION = $(sed -n 's/^m4_define(\[fuse_version\], \[\(.*\)\])$/\1/p' "$ROOT/configure.ac")
+FUSE_BUILD_DATE = $(date +%Y-%m-%d)
+FUSE_COMMIT = $(git -C "$ROOT" rev-parse --short=8 HEAD 2>/dev/null || echo "?")
+END
+cat "$ROOT/ios/build/version.xcconfig"
+
 for try in 1 2 3 4 5; do
   [ -d "$SRC/libspectrum" ] && break
   git clone --depth 1 "$LIBSPECTRUM_REPO" "$SRC/libspectrum" || sleep 15

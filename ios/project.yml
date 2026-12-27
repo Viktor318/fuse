@@ -4,11 +4,15 @@ options:
   bundleIdPrefix: hu.viktor318
   deploymentTarget:
     iOS: "17.4"
+# Written by build-core.sh: what the About window shows of the build
+configFiles:
+  Debug: build/version.xcconfig
+  Release: build/version.xcconfig
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.12"
-    CURRENT_PROJECT_VERSION: "12"
+    MARKETING_VERSION: "0.13"
+    CURRENT_PROJECT_VERSION: "13"
 targets:
   Fuse:
     type: application
@@ -35,6 +39,9 @@ targets:
         CFBundleDisplayName: Fuse
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        FuseEngineVersion: $(FUSE_ENGINE_VERSION)
+        FuseBuildDate: $(FUSE_BUILD_DATE)
+        FuseCommit: $(FUSE_COMMIT)
         CFBundleDevelopmentRegion: hu
         CFBundleLocalizations: [hu, en]
         UILaunchScreen: {}

@@ -103,6 +103,14 @@ private let texts: [String: String] = [
     "Magyar kiadás iPadre, próbaváltozat",
   "Free software under the GNU General Public License, version 2 or later, without any warranty.":
     "Szabad szoftver a GNU General Public License 2-es vagy újabb változata szerint, mindenféle garancia nélkül.",
+  "Fuse for the iPad": "Fuse iPadre",
+  "Version %@": "%@ változat",
+  "Application": "Alkalmazás",
+  "Fuse engine": "Fuse mag",
+  "Built": "Összeállítás",
+  "System": "Rendszer",
+  "Copy these data": "Adatok másolása",
+  "Copied": "Másolva",
   "Source code": "Forráskód",
   "Licence": "Licenc",
   "The ROM images are the copyright of their owners; Amstrad allows distributing those of the Spectrum with emulators.":

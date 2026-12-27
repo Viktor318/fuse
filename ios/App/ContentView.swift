@@ -65,8 +65,14 @@ struct ContentView: View {
     GeometryReader { window in
       let landscape = window.size.width > window.size.height
       let over = overPicture && landscape
-      let keyboardHeight = min(window.size.width * 0.32,
-                               window.size.height * 0.42)
+      /* The whole size on the 12.9" iPad, both in portrait and in landscape.
+         Higher in landscape, and the picture would have to be smaller; on
+         the smaller iPads that comes a little sooner. */
+      let share: CGFloat = window.size.height > 900 ? 0.4355 : 0.42
+      let keyboardHeight = min(
+        KeyboardUIView.fullHeight,
+        window.size.width * KeyboardUIView.fullHeight / 1024,
+        window.size.height * share)
 
       VStack(spacing: 0) {
         if !fullScreen { bar(landscape: landscape) }
@@ -122,6 +128,9 @@ struct ContentView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
           settings = true
         }
+      }
+      if ProcessInfo.processInfo.arguments.contains("--about") {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { about = true }
       }
       if ProcessInfo.processInfo.arguments.contains("--snapshots") {
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
@@ -329,8 +338,51 @@ private struct KeyboardModeIcon: View {
   }
 }
 
+/* Which build of the application this is */
+private struct Build {
+  let version, engine, built, system: String
+
+  init() {
+    let info = { (key: String) in
+      Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "?"
+    }
+    version = info("CFBundleShortVersionString") +
+              " (" + info("CFBundleVersion") + ")"
+    engine = info("FuseEngineVersion")
+
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "en_US_POSIX")
+    format.dateFormat = "yyyy-MM-dd"
+    var date = info("FuseBuildDate")
+    if let day = format.date(from: date) {
+      let local = DateFormatter()
+      local.locale = Locale(identifier: hungarian ? "hu" : "en")
+      local.dateStyle = .medium
+      date = local.string(from: day)
+    }
+    built = date + " · " + info("FuseCommit")
+    system = UIDevice.current.systemName + " " + UIDevice.current.systemVersion
+  }
+
+  struct Row: Identifiable {
+    let id, value: String
+  }
+
+  var rows: [Row] {
+    [Row(id: T("Application"), value: version),
+     Row(id: T("Fuse engine"), value: engine),
+     Row(id: T("Built"), value: built), Row(id: T("System"), value: system)]
+  }
+
+  var text: String {
+    rows.map { $0.id + ": " + $0.value }.joined(separator: "\n")
+  }
+}
+
 struct AboutView: View {
   @Environment(\.dismiss) private var dismiss
+  @State private var copied = false
+  private let build = Build()
 
   private var licence: String {
     guard let url = Bundle.main.url(forResource: "COPYING",
@@ -345,8 +397,30 @@ struct AboutView: View {
     NavigationStack {
       List {
         Section {
+          HStack(spacing: 16) {
+            Image("Logo").resizable()
+              .frame(width: 72, height: 72)
+              .clipShape(RoundedRectangle(cornerRadius: 16))
+            VStack(alignment: .leading, spacing: 4) {
+              Text(T("Fuse for the iPad")).font(.title2.bold())
+              Text(String(format: T("Version %@"), build.version))
+              Text(T("Hungarian edition for the iPad, test version"))
+                .font(.subheadline).foregroundColor(.secondary)
+            }
+          }
+          .padding(.vertical, 6)
+        }
+        Section {
+          ForEach(build.rows) { row in
+            LabeledContent(row.id, value: row.value)
+          }
+          Button(copied ? T("Copied") : T("Copy these data")) {
+            UIPasteboard.general.string = build.text
+            copied = true
+          }
+        }
+        Section {
           Text("Fuse – the Free Unix Spectrum Emulator").font(.headline)
-          Text(T("Hungarian edition for the iPad, test version"))
           Text("© 1999–2026 Philip Kendall and others\n© 2026 Viktor318")
           Text(T("Free software under the GNU General Public License, version 2 or later, without any warranty."))
           Text(T("The ROM images are the copyright of their owners; Amstrad allows distributing those of the Spectrum with emulators."))

@@ -38,7 +38,7 @@ shot() {
   sleep 25
   xcrun simctl io "$DEVICE" screenshot "$SHOTS/$name.png"
   grep "Fuse:" "$SHOTS/$name.txt" || true
-  sips -r "$turn" -Z 900 -s format jpeg -s formatOptions 55 \
+  sips -r "$turn" -Z 1200 -s format jpeg -s formatOptions 55 \
     "$SHOTS/$name.png" --out "$BUILD/small.jpg" > /dev/null
   echo "-----BEGIN PICTURE $name-----"
   base64 -i "$BUILD/small.jpg" | fold -w 200
@@ -82,6 +82,7 @@ shot bottom 270 --landscape -overPicture YES
 shot top 270 --landscape -overPicture YES -keyboardOnTop YES
 shot snapshots 0 --snapshots
 shot settings 0 --settings
+shot about 0 --about
 shot settingswide 270 --landscape -border 2 -settingsPage 3 --settings
 shot full 270 --landscape -overPicture YES -keyboardOnTop YES \
   -fullScreen YES -showJoystick YES -keyOpacity 0.05

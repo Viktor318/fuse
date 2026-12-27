@@ -234,8 +234,8 @@ final class KeyboardUIView: UIView {
     var scale: CGFloat = 1
     var letter: CGFloat = 33.5	// and the numbers
     var sign: CGFloat = 27.5	// ! @ <= and the others in red
-    var word: CGFloat = 18	// PLOT, STOP, CAPS SHIFT
-    var wide: CGFloat = 22	// ENTER, SPACE
+    var word: CGFloat = 18	// PLOT, STOP, ENTER, CAPS SHIFT
+    var space: CGFloat = 22
     var label: CGFloat = 14.2	// above and below the keys
   }
   private var sizes = Sizes()
@@ -288,7 +288,7 @@ final class KeyboardUIView: UIView {
 
   private func measure(_ scale: CGFloat) {
     var labels: [(String, CGFloat)] = [], words: [(String, CGFloat)] = []
-    var signs: [(String, CGFloat)] = [], wide: [(String, CGFloat)] = []
+    var signs: [(String, CGFloat)] = [], space: [(String, CGFloat)] = []
     let full = Sizes()
     let letter = full.letter * scale
     for (key, _, body) in places {
@@ -300,11 +300,10 @@ final class KeyboardUIView: UIView {
           labels.append((key.keyword, body.width - 4 * scale))
         }
       } else if key.symbol.isEmpty {
-        let lines = key.main.split(separator: " ").map(String.init)
-        if lines.count > 1 {
-          words += lines.map { ($0, inner) }
+        if key.code == SpectrumKey.space {
+          space.append((key.main, inner))
         } else {
-          wide.append((key.main, inner))
+          words += key.main.split(separator: " ").map { (String($0), inner) }
         }
       } else {
         words.append((key.keyword, inner))
@@ -320,7 +319,7 @@ final class KeyboardUIView: UIView {
     sizes = Sizes(scale: scale, letter: letter,
                   sign: KeyboardUIView.fit(full.sign * scale, signs),
                   word: KeyboardUIView.fit(full.word * scale, words),
-                  wide: KeyboardUIView.fit(full.wide * scale, wide),
+                  space: KeyboardUIView.fit(full.space * scale, space),
                   label: KeyboardUIView.fit(full.label * scale, labels))
   }
 
@@ -495,7 +494,7 @@ final class KeyboardUIView: UIView {
   /* ENTER and SPACE; CAPS SHIFT and SYMBOL SHIFT in two lines */
   private func drawName(_ key: Key, in inner: CGRect) {
     let lines = key.main.split(separator: " ").map(String.init)
-    let size = lines.count > 1 ? sizes.word : sizes.wide
+    let size = key.code == SpectrumKey.space ? sizes.space : sizes.word
     for (index, text) in lines.enumerated() {
       let place = CGFloat(index) - CGFloat(lines.count - 1) / 2
       write(text, in: line(0.5, of: inner).offsetBy(dx: 0,

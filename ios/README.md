@@ -31,3 +31,5 @@ Az aláíratlan `.ipa` fájlt egy sideload program (például a Sideloadly vagy
 az AltStore) írja alá a saját Apple-fiókoddal. Ingyenes fiókkal az aláírás
 7 napig érvényes, utána meg kell ismételni; az iPaden be kell kapcsolni a
 Fejlesztői módot (Beállítások > Adatvédelem és biztonság).
+
+Az alkalmazáshoz iPadOS 17.4 vagy újabb kell.

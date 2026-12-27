@@ -22,7 +22,7 @@
 set -euo pipefail
 
 SDK="${1:?iphoneos or iphonesimulator}"
-MIN_IOS="${MIN_IOS:-16.0}"
+MIN_IOS="${MIN_IOS:-17.4}"
 LIBSPECTRUM_REPO="${LIBSPECTRUM_REPO:-https://github.com/fuse-emulator/libspectrum.git}"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -56,8 +56,10 @@ CROSS=( --build="$(uname -m | sed s/arm64/aarch64/)-apple-darwin$(uname -r)"
 
 mkdir -p "$OUT/libspectrum" "$OUT/fuse" "$SRC"
 
-[ -d "$SRC/libspectrum" ] ||
-  git clone --depth 1 "$LIBSPECTRUM_REPO" "$SRC/libspectrum"
+for try in 1 2 3 4 5; do
+  [ -d "$SRC/libspectrum" ] && break
+  git clone --depth 1 "$LIBSPECTRUM_REPO" "$SRC/libspectrum" || sleep 15
+done
 [ -f "$SRC/libspectrum/configure" ] || ( cd "$SRC/libspectrum" && ./autogen.sh )
 [ -f "$ROOT/configure" ] || ( cd "$ROOT" && ./autogen.sh )
 

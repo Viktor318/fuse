@@ -1121,12 +1121,18 @@ if test "$ac_cv_c_emscripten" != yes &&
       AC_CHECK_HEADER([os/os_sync_wait_on_address.h], [],
         [AC_MSG_FAILURE([Callback audio requires a macOS 14.4+ SDK])])
       AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
+        #include <Availability.h>
         #include <AvailabilityMacros.h>
-        #if MAC_OS_X_VERSION_MIN_REQUIRED < 140400
+        #include <TargetConditionals.h>
+        #if TARGET_OS_IPHONE
+        #if __IPHONE_OS_VERSION_MIN_REQUIRED < 170400
+        #error "iOS 17.4 deployment target required"
+        #endif
+        #elif MAC_OS_X_VERSION_MIN_REQUIRED < 140400
         #error "macOS 14.4 deployment target required"
         #endif
       ]], [[]])], [],
-        [AC_MSG_FAILURE([Callback audio requires a macOS 14.4+ deployment target; set compiler and linker flags accordingly])])
+        [AC_MSG_FAILURE([Callback audio requires a macOS 14.4+ or iOS 17.4+ deployment target; set compiler and linker flags accordingly])])
       ;;
     mingw*) ;;
     *)

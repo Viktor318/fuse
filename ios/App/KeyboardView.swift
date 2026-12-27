@@ -519,8 +519,9 @@ final class KeyboardUIView: UIView {
     if (1...8).contains(value) {
       /* The bits of the character: top right, top left, bottom right, bottom
          left; 8 has none of them. The ink is the key, the paper is white. */
-      let box = CGRect(x: inner.maxX - 2 * half - 1,
-                       y: inner.minY + 4 * sizes.scale,
+      /* On whole points, or a line can be seen between the quarters */
+      let box = CGRect(x: (inner.maxX - 2 * half - 1).rounded(),
+                       y: (inner.minY + 4 * sizes.scale).rounded(),
                        width: 2 * half, height: 2 * half)
       UIColor(white: 1, alpha: letters).setFill()
       for (bit, x, y) in [(1, half, 0), (2, 0, 0), (4, half, half),

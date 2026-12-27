@@ -28,7 +28,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_OBJC_BRIDGING_HEADER: engine/fuse_ios.h
         LIBRARY_SEARCH_PATHS: $(SRCROOT)/build/$(PLATFORM_NAME)
-        OTHER_LDFLAGS: -lfusecore -lbz2 -lz -framework AudioToolbox
+        OTHER_LDFLAGS: -lfusecore -lbz2 -lz -liconv -framework AudioToolbox
     info:
       path: build/Info.plist
       properties:

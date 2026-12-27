@@ -30,6 +30,6 @@ struct FuseApp: App {
         .onAppear { emulator.start() }
         .onOpenURL { emulator.open($0) }
     }
-    .onChange(of: phase) { emulator.setActive($0 == .active) }
+    .onChange(of: phase) { _, now in emulator.setActive(now == .active) }
   }
 }

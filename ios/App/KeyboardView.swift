@@ -234,7 +234,8 @@ final class KeyboardUIView: UIView {
     var scale: CGFloat = 1
     var letter: CGFloat = 33.5	// and the numbers
     var sign: CGFloat = 27.5	// ! @ <= and the others in red
-    var word: CGFloat = 18	// PLOT, STOP, ENTER, CAPS SHIFT
+    var word: CGFloat = 18	// PLOT, STOP, CAPS SHIFT
+    var enter: CGFloat = 20
     var space: CGFloat = 22
     var label: CGFloat = 14.2	// above and below the keys
   }
@@ -288,7 +289,8 @@ final class KeyboardUIView: UIView {
 
   private func measure(_ scale: CGFloat) {
     var labels: [(String, CGFloat)] = [], words: [(String, CGFloat)] = []
-    var signs: [(String, CGFloat)] = [], space: [(String, CGFloat)] = []
+    var signs: [(String, CGFloat)] = [], enter: [(String, CGFloat)] = []
+    var space: [(String, CGFloat)] = []
     let full = Sizes()
     let letter = full.letter * scale
     for (key, _, body) in places {
@@ -302,6 +304,8 @@ final class KeyboardUIView: UIView {
       } else if key.symbol.isEmpty {
         if key.code == SpectrumKey.space {
           space.append((key.main, inner))
+        } else if key.code == SpectrumKey.enter {
+          enter.append((key.main, inner))
         } else {
           words += key.main.split(separator: " ").map { (String($0), inner) }
         }
@@ -319,6 +323,7 @@ final class KeyboardUIView: UIView {
     sizes = Sizes(scale: scale, letter: letter,
                   sign: KeyboardUIView.fit(full.sign * scale, signs),
                   word: KeyboardUIView.fit(full.word * scale, words),
+                  enter: KeyboardUIView.fit(full.enter * scale, enter),
                   space: KeyboardUIView.fit(full.space * scale, space),
                   label: KeyboardUIView.fit(full.label * scale, labels))
   }
@@ -494,7 +499,8 @@ final class KeyboardUIView: UIView {
   /* ENTER and SPACE; CAPS SHIFT and SYMBOL SHIFT in two lines */
   private func drawName(_ key: Key, in inner: CGRect) {
     let lines = key.main.split(separator: " ").map(String.init)
-    let size = key.code == SpectrumKey.space ? sizes.space : sizes.word
+    let size = key.code == SpectrumKey.space ? sizes.space
+      : key.code == SpectrumKey.enter ? sizes.enter : sizes.word
     for (index, text) in lines.enumerated() {
       let place = CGFloat(index) - CGFloat(lines.count - 1) / 2
       write(text, in: line(0.5, of: inner).offsetBy(dx: 0,

@@ -65,12 +65,13 @@ final class JoystickUIView: UIView {
   required init?(coder: NSCoder) { fatalError() }
 
   private var radius: CGFloat { min(bounds.height / 2 - 8, 110 * CGFloat(size)) }
-  private var stick: CGPoint {
-    CGPoint(x: radius + 24, y: bounds.maxY - radius - 8)
+  /* The two are always at the same height */
+  private var middle: CGFloat {
+    bounds.maxY - max(radius + 8, radius * 0.7 + below)
   }
+  private var stick: CGPoint { CGPoint(x: radius + 24, y: middle) }
   private var fire: CGPoint {
-    CGPoint(x: bounds.maxX - radius * 0.7 - 24,
-            y: bounds.maxY - max(radius + 8, radius * 0.7 + below))
+    CGPoint(x: bounds.maxX - radius * 0.7 - 24, y: middle)
   }
 
   /* Touches elsewhere are for the view below */

@@ -85,7 +85,7 @@ checks the implicit positions and capacity used by its reader. The selected
 plan is then serialized once, without decoding the output in production.
 Export does not alter mounted media or use temporary files.
 
-Extended DSK saves preserve oversized read streams.
+Extended DSK saves and SZX/RZX embedding preserve oversized read streams.
 Formats unable to represent those streams are rejected before opening the
 output file. Snapshot-level omissions, controller-state loss and host decisions
 are separate from image-format fidelity; see the embedding reference.

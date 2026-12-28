@@ -1592,14 +1592,12 @@ format supported by
 .PP
 .B \-\-snapshot\-include\-disks
 .RS
-Include mounted Beta Disk, +D and Opus disks in saved SZX snapshots.
-Enabled by default; use
+Include mounted +3, Beta Disk, +D and Opus disks, including unsaved edits,
+in saved SZX snapshots. Enabled by default; use
 .RB ` \-\-no\-snapshot\-include\-disks '
 to disable. Same as the Media Options dialog's
 .I "Include supported disks in snapshots"
-option. Unsaved edits, cylinders and write protection are included without
-marking disks as saved separately. This option does not include +3 disks,
-Microdrive cartridges or IDE devices, and does not affect RZX checkpoints.
+option. This option does not affect RZX recordings or checkpoints.
 .RE
 .PP
 .B \-\-snapshot\-include\-tape
@@ -2372,14 +2370,13 @@ it or cancel. A tape export error does not silently omit the tape.
 .PP
 The separate
 .I "Include supported disks in snapshots"
-option, enabled by default, embeds current Beta Disk, +D and Opus
-contents in SZX snapshots, including unsaved edits, cylinders and write
-protection. Capture does not write to the original image files. Unsupported
-layouts offer an omit/cancel choice rather than silently losing track data.
-Active controller commands cannot be resumed and report major information
-loss; a running motor alone does not. Other snapshot formats report minor
-loss for omitted images. Dirty disks offer save/discard/keep/cancel when
-loading embedded images; missing images leave existing media alone.
+option, enabled by default, embeds mounted +3, Beta Disk, +D and Opus disks
+in SZX snapshots, including unsaved edits. Saving a snapshot does not write
+to the original disk files or mark them as saved separately. If a disk cannot
+be included, Fuse offers to omit it or cancel. In-progress disk operations
+cannot be resumed, and Fuse warns about state the snapshot cannot preserve.
+When loading embedded disks, unsaved changes offer save/discard/keep/cancel;
+missing images leave existing media alone.
 .RE
 .PP
 .I "File, Recording, Record..."
@@ -2388,8 +2385,8 @@ Start recording input to an RZX file, initialised from the current
 emulation state. You will be prompted for a filename to use.
 .PP
 The embedded initial snapshot includes current tape contents and block position
-and mounted Beta Disk, +D and Opus disks, independently of the ordinary snapshot
-inclusion options. Media is not marked as saved separately. In-progress
+and mounted +3, Beta Disk, +D and Opus disks, independently of the ordinary
+snapshot inclusion options. Media is not marked as saved separately. In-progress
 operations which cannot be preserved cause an information-loss warning.
 If media export fails, recording does not start rather than silently omitting it.
 .PP

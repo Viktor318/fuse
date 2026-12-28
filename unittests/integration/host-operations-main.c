@@ -819,6 +819,8 @@ host_operations_test( int argc, char **argv )
     check_rzx_recording_restore();
   } else if( !strcmp( argv[1], "disk-snapshot" ) ) {
     check_disk_snapshots();
+  } else if( !strcmp( argv[1], "plus3-snapshot" ) ) {
+    check_plus3_snapshots();
   } else if( !strcmp( argv[1], "edsk-export" ) ) {
     check_edsk_examples();
   } else if( !strcmp( argv[1], "record-rzx-media" ) ) {

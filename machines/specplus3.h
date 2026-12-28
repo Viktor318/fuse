@@ -77,6 +77,9 @@ void specplus3_765_update_fdd( void );
 void specplus3_765_init( void );
 void specplus3_765_reset( int hard_reset );
 
+struct upd_fdc;
+extern struct upd_fdc *specplus3_fdc;
+
 int specplus3_plus2a_common_reset( int hard_reset );
 void specplus3_fdc_reset( int hard_reset );
 void specplus3_menu_items( void );

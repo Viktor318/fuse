@@ -579,7 +579,7 @@ stopped; autoload is not triggered. A snapshot without embedded tape data
 leaves the mounted tape in place. The legacy UI offers keep/save/discard/cancel
 through its existing questions for modified tapes.
 
-Embedded Beta Disk, +D and Opus images are decoded and checked against configured
+Embedded +3, Beta Disk, +D and Opus images are decoded and checked against configured
 hardware before any media or machine state is replaced. All drives are staged
 together. Dirty disks return `FUSE_OPEN_REPLACE_SNAPSHOT_DISK` after joystick and
 tape questions; `detail.floppy` identifies the controller and zero-based slot.
@@ -618,7 +618,7 @@ rollback generation, selects a versioned point, continues the saved recording
 and reopens the finalised result.
 
 When an initial snapshot is embedded, it includes the current tape contents and
-block position and Beta/+D/Opus disk contents independently of
+block position and +3/Beta/+D/Opus disk contents independently of
 `snapshot_include_tape` and `snapshot_include_disks`. Capture does not clear
 unsaved changes or stop the tape. Unrepresentable in-progress state produces
 information-loss diagnostics. If media export fails, recording does not start;
@@ -713,15 +713,23 @@ not clear the tape's modified status or stop playback/recording. Capture and
 format information-loss flags are combined; in-progress tape operations report
 major loss. RZX and internal checkpoint captures do not use this preference.
 
-The separate `snapshot_include_disks` preference defaults to one, since mounted
-disks are commonly needed for subsequent loads and controller operations. It
-captures current Beta Disk, +D and Opus contents, including unsaved edits, plus
-cylinders and write protection. Beta uses raw-track UDI; +D uses MGT/IMG and Opus
-uses OPD. Export does not modify mounted disks or use temporary files. Sector
-formats are accepted only if a round trip preserves the tracks; unsupported
-layouts or weak data are not silently flattened. Active controller commands and
-flipped disks report major loss; motor activity alone does not. Omission by the
-chosen snapshot format reports minor loss. +3, Microdrive and IDE are not covered
+The separate `snapshot_include_disks` preference defaults to one. It captures
+current +3, Beta Disk, +D and Opus contents, including unsaved edits. Beta uses
+UDI, +D uses MGT/IMG, Opus uses OPD, and +3 uses DSK or extended DSK. EDSK
+capabilities and fidelity limits are described in the [EDSK reference](edsk.md).
+Capture does not modify mounted media, reread its source files or use temporary
+files. Unsupported representations fail rather than being silently flattened.
+
+Beta/+D/Opus preserve cylinders and write protection. The +3 envelope preserves
+drive/motor configuration and active side, but not write protection, physical
+cylinders or controller parameters; their omission reports minor loss. Kept or
+absent +3 images retain their existing position and write protection across
+reset rather than rewinding the mounted disks.
+
+Active controller commands, partial commands, pending results and asynchronous
++3 seeks report major loss; motor activity alone does not. Flipped Beta/+D/Opus
+disks also report major loss; +3 side-B selection is preserved. Omission by the
+chosen snapshot format reports minor loss. Microdrive and IDE are not covered
 by this preference.
 
 The original `fuse_host_save_snapshot_file()` returns MEDIA_ERROR if requested

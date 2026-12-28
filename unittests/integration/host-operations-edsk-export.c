@@ -342,6 +342,79 @@ edsk_check_observation_write( disk_t *disk )
 }
 
 static void
+edsk_check_large_snapshot( void )
+{
+  libspectrum_byte *image;
+  size_t length;
+  fuse_open_request request;
+  fuse_media_decision_id id;
+  fdd_t *drive;
+  disk_sector_data_t *retained;
+  int frame;
+
+  image = edsk_fixture( EDSK_FULL_32K, &length );
+  assert( !utils_write_file( "large-sector.dsk", image, length ) );
+  libspectrum_free( image );
+  assert( fuse_host_select_machine( "plus3" ) == OK );
+  assert( fuse_host_insert_disk_file( FUSE_DISK_CONTROLLER_PLUS3, 0,
+                                     "large-sector.dsk", &request ) == OK );
+  drive = disk_drive_find( FUSE_DISK_CONTROLLER_PLUS3, 0 )->fdd;
+  assert( drive->disk.sector_data );
+  assert( !remove( "large-sector.dsk" ) );
+  assert( fuse_host_save_snapshot_file( "large-sector.szx" ) == OK );
+  assert( fuse_host_eject_disk( FUSE_DISK_CONTROLLER_PLUS3, 0, &id ) == OK );
+  assert( !drive->disk.sector_data );
+  assert( fuse_host_open_file( "large-sector.szx", &request ) == OK );
+  assert( drive->disk.sector_data );
+  edsk_check_controller( &drive->disk, 0x31, 0, 0 );
+  settings_current.snapshot_include_disks = 0;
+  writebyte_internal( 0x8000, 0x18 ); writebyte_internal( 0x8001, 0xfe );
+  z80.pc.w = 0x8000; z80.sp.w = 0x9000; z80.iff1 = z80.iff2 = 0;
+  assert( fuse_host_start_rzx_recording( "large-sector.rzx", 1 ) == OK );
+  assert( fuse_run_frame() == FUSE_RUN_COMPLETED );
+  assert( fuse_host_insert_rzx_snapshot() == OK );
+  assert( fuse_run_frame() == FUSE_RUN_COMPLETED );
+  assert( fuse_host_stop_rzx() == OK );
+  settings_current.snapshot_include_disks = 1;
+  assert( fuse_host_eject_disk( FUSE_DISK_CONTROLLER_PLUS3, 0, &id ) == OK );
+  assert( fuse_host_play_rzx( "large-sector.rzx", &request ) == OK );
+  retained = drive->disk.sector_data; assert( retained );
+  for( frame = 0; frame < 4 && rzx_playback; frame++ ) {
+    assert( fuse_run_frame() == FUSE_RUN_COMPLETED );
+    assert( drive->disk.sector_data == retained );
+  }
+  assert( !rzx_playback );
+  edsk_check_controller( &drive->disk, 0x31, 0, 0 );
+  assert( fuse_host_eject_disk( FUSE_DISK_CONTROLLER_PLUS3, 0, &id ) == OK );
+  assert( !remove( "large-sector.szx" ) && !remove( "large-sector.rzx" ) );
+  {
+    utils_file file;
+    disk_t decoded = { 0 };
+    image = edsk_fixture( EDSK_WEAK, &length );
+    assert( !utils_write_file( "weak-source.dsk", image, length ) );
+    libspectrum_free( image );
+    assert( fuse_host_insert_disk_file( FUSE_DISK_CONTROLLER_PLUS3, 0,
+                                       "weak-source.dsk", &request ) == OK );
+    drive->disk.dirty = 1;
+    assert( fuse_host_save_disk_file( FUSE_DISK_CONTROLLER_PLUS3, 0,
+                                     "weak-saved.dsk" ) == OK );
+    assert( !drive->disk.dirty && drive->disk.type == DISK_ECPC );
+    assert( !utils_read_file( "weak-saved.dsk", &file ) );
+    assert( !memcmp( file.buffer, "EXTENDED", 8 ) );
+    decoded.flag = DISK_FLAG_PLUS3_CPC;
+    assert( disk_read_buffer( &decoded, file.buffer, file.length,
+                              LIBSPECTRUM_ID_DISK_ECPC ) == DISK_OK );
+    edsk_same_tracks( &drive->disk, &decoded );
+    utils_close_file( &file ); disk_close( &decoded );
+    drive->disk.dirty = 1;
+    assert( fuse_host_save_disk_file( FUSE_DISK_CONTROLLER_PLUS3, 0, NULL ) == OK );
+    assert( !drive->disk.dirty );
+    assert( fuse_host_eject_disk( FUSE_DISK_CONTROLLER_PLUS3, 0, &id ) == OK );
+    assert( !remove( "weak-source.dsk" ) && !remove( "weak-saved.dsk" ) );
+  }
+}
+
+static void
 edsk_check_large_save_merge( void )
 {
   disk_t a = { 0 }, b = { 0 }, merged = { 0 }, decoded = { 0 };
@@ -538,6 +611,7 @@ check_edsk_examples( void )
   edsk_check_generated();
   edsk_check_unrepresentable();
   edsk_check_large_save_merge();
+  edsk_check_large_snapshot();
   edsk_check_manifest();
   if( !directory ) return;
   for( i = 0; i < sizeof( names ) / sizeof( names[0] ); i++ ) {

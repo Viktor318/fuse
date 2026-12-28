@@ -116,7 +116,7 @@ fuse_host_operation_result fuse_host_play_rzx( const char *filename,
    legacy Fuse. The existing stop-after-RZX preference still applies. */
 fuse_host_operation_result fuse_host_record_movie_from_rzx(
   const char *filename, const char *movie_target, fuse_open_request *request );
-/* An embedded founding snapshot includes tape and Beta/+D/Opus disk contents
+/* An embedded founding snapshot includes tape and +3/Beta/+D/Opus disk contents
    regardless of ordinary inclusion preferences. Media export failure prevents
    recording from starting; dirty state is unchanged. Later checkpoints contain
    no media images. */

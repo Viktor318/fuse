@@ -252,6 +252,7 @@ private struct SoundPage: View {
 
 private struct KeyboardPage: View {
   @AppStorage("keyOpacity") private var strength = 0.4
+  @AppStorage("stickyShift") private var stickyShift = true
   @AppStorage("click") private var click = false
   @AppStorage("clickVolume") private var clickVolume = 0.5
   @AppStorage("vibration") private var vibration = false
@@ -261,6 +262,14 @@ private struct KeyboardPage: View {
     Section {
       SliderRow(name: "Strength of the keys on the picture", value: $strength,
                 range: Settings.strengths, literal: true)
+    }
+    Section {
+      Toggle(T("Sticky SHIFT keys"), isOn: $stickyShift)
+    } footer: {
+      Text(T("""
+        On: after a tap, CAPS SHIFT and SYMBOL SHIFT stay down until the \
+        next key. Off: they have to be held, as on the Spectrum.
+        """))
     }
     Section {
       Toggle(T("Click when a key is pressed"), isOn: $click)

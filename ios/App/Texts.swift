@@ -73,6 +73,9 @@ private let texts: [String: String] = [
   "AY stereo": "AY sztereó",
   "Mono": "Monó",
   "Strength of the keys on the picture": "Gombok erőssége a képen",
+  "Sticky SHIFT keys": "Beragadó SHIFT gombok",
+  "On: after a tap, CAPS SHIFT and SYMBOL SHIFT stay down until the next key. Off: they have to be held, as on the Spectrum.":
+    "Bekapcsolva a CAPS SHIFT és a SYMBOL SHIFT egy koppintás után a következő gombig lenyomva marad. Kikapcsolva nyomva kell tartani, mint az eredeti Spectrumon.",
   "Click when a key is pressed": "Kattanás gombnyomáskor",
   "Volume of the click": "Kattanás hangereje",
   "Vibration when a key is pressed": "Rezgés gombnyomáskor",

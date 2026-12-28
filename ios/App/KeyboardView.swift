@@ -578,7 +578,8 @@ final class KeyboardUIView: UIView {
   override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
     for touch in touches {
       guard let code = touched.removeValue(forKey: touch) else { continue }
-      if KeyboardUIView.shifts.contains(code) && !usedShift {
+      if KeyboardUIView.shifts.contains(code) && !usedShift &&
+          Settings.bool(.stickyShift) {
         latched.insert(code)
         /* Both shifts: extended mode, nothing to wait for */
         if latched == KeyboardUIView.shifts { releaseLatched() }

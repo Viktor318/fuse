@@ -1,4 +1,6 @@
-# The iPad edition: the application for the iPad, and a run in the simulator
+# The iPad edition: a run in the simulator. Only for a finished version, to
+# save machine time: when the message of the last commit pushed has [teszt] in
+# it. The application for the iPad is made on Codemagic, see codemagic.yaml.
 name: iPad
 
 on:
@@ -6,53 +8,16 @@ on:
     branches: [ios]
   workflow_dispatch:
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  # On Intel machines: those with Apple Silicon are often not available
-  device:
-    name: iPad application
-    runs-on: macos-15-intel
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Tools
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
-        run: |
-          for tool in automake libtool pkgconf xcodegen; do
-            brew list "$tool" > /dev/null 2>&1 || brew install "$tool"
-          done
-
-      - name: Engine
-        run: ios/build-core.sh iphoneos
-
-      - name: Application (not signed)
-        run: |
-          cd ios
-          xcodegen generate
-          xcodebuild -project Fuse.xcodeproj -scheme Fuse -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' \
-            -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO -quiet build
-          mkdir -p build/ipa/Payload
-          cp -R build/device/Build/Products/Release-iphoneos/Fuse.app build/ipa/Payload/
-          ( cd build/ipa && zip -qr ../Fuse-iPad.ipa Payload )
-          ls -l build/Fuse-iPad.ipa
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: Fuse-iPad
-          path: ios/build/Fuse-iPad.ipa
-
-      - name: Logs of a failed configure
-        if: failure()
-        run: tail -n 60 ios/build/*/*/config.log || true
-
+  # On an Intel machine: those with Apple Silicon are often not available
   simulator:
     name: Run in the simulator
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.head_commit.message, '[teszt]')
+    concurrency:
+      group: ipad-simulator
+      cancel-in-progress: true
     runs-on: macos-15-intel
     timeout-minutes: 45
     steps:

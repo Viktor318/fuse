@@ -59,6 +59,7 @@ private let texts: [String: String] = [
   "Sound": "Hang",
   "Continue where I left off": "Folytatás ott, ahol abbahagytad",
   "Keep the screen on": "Képernyő ébren tartása",
+  "Translucent menus": "Áttetsző menük",
   "Restore the defaults": "Alapértékek visszaállítása",
   "Restore the defaults?": "Visszaállítod az alapértékeket?",
   "Size of the border": "Keret mérete",

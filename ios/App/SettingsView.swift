@@ -188,12 +188,14 @@ private struct SliderRow: View {
 private struct GeneralPage: View {
   @AppStorage("resume") private var resume = true
   @AppStorage("stayAwake") private var stayAwake = true
+  @AppStorage("clearMenus") private var clearMenus = true
   @State private var asking = false
 
   var body: some View {
     Section {
       Toggle(T("Continue where I left off"), isOn: $resume)
       Toggle(T("Keep the screen on"), isOn: $stayAwake)
+      Toggle(T("Translucent menus"), isOn: $clearMenus)
     }
     Section {
       Button(T("Restore the defaults"), role: .destructive) { asking = true }

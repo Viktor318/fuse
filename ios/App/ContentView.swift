@@ -42,6 +42,7 @@ struct ContentView: View {
   @AppStorage("joystickScale") private var joystickScale = 1.0
   @AppStorage("joystickStrength") private var joystickStrength = 0.5
   @AppStorage("stayAwake") private var stayAwake = true
+  @AppStorage("clearMenus") private var clearMenus = true
 
   var body: some View {
     screen
@@ -319,12 +320,17 @@ struct ContentView: View {
   /* The menus of the system have small letters that can't be changed */
   private enum OpenMenu { case more, machines }
 
+  private var menuGround: AnyShapeStyle {
+    clearMenus ? AnyShapeStyle(.thinMaterial)
+               : AnyShapeStyle(Color(white: 0.17))
+  }
+
   private func opened(_ which: OpenMenu, in window: CGSize) -> some View {
     let width = min(window.width - 16, which == .more ? 310 : 280)
     let left = which == .more ? window.width - width - 12 : machineLeft - 16
     return ZStack(alignment: .topLeading) {
       /* A tap elsewhere closes it */
-      Color.black.opacity(0.15)
+      Color.black.opacity(clearMenus ? 0.01 : 0.15)
         .contentShape(Rectangle())
         .onTapGesture { menu = nil }
         .accessibilityLabel(T("Cancel"))
@@ -334,9 +340,9 @@ struct ContentView: View {
         ScrollView { rows(of: which) }
       }
       .frame(width: width)
-      .background(Color(white: 0.17), in: RoundedRectangle(cornerRadius: 14))
+      .background(menuGround, in: RoundedRectangle(cornerRadius: 14))
       .overlay(RoundedRectangle(cornerRadius: 14)
-        .stroke(Color(white: 0.3)))
+        .stroke(Color(white: 1, opacity: 0.2)))
       .clipShape(RoundedRectangle(cornerRadius: 14))
       .shadow(color: .black.opacity(0.6), radius: 14, y: 6)
       .padding(.top, 48)

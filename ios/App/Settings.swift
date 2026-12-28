@@ -20,7 +20,7 @@ import Foundation
 
 /* The views use the same names with @AppStorage */
 enum Setting: String {
-  case resume, stayAwake, smooth, border, sharp
+  case resume, stayAwake, clearMenus, smooth, border, sharp
   case speakerVolume, ayVolume, ayStereo
   case keyOpacity, click, clickVolume, vibration, vibrationStrength
   case joystick, joystickScale, joystickStrength
@@ -30,7 +30,8 @@ enum Setting: String {
 
 enum Settings {
   private static let defaults: [Setting: Any] = [
-    .resume: true, .stayAwake: true, .smooth: false, .border: 0, .sharp: true,
+    .resume: true, .stayAwake: true, .clearMenus: true,
+    .smooth: false, .border: 0, .sharp: true,
     .speakerVolume: 50.0, .ayVolume: 50.0, .ayStereo: 1,
     .keyOpacity: 0.4, .click: false, .clickVolume: 0.5,
     .vibration: false, .vibrationStrength: 0.5,

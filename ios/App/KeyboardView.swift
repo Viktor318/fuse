@@ -519,6 +519,8 @@ final class KeyboardUIView: UIView {
          behind them, as strong as the keys */
       ground.withAlphaComponent(CGFloat(over) * 0.75).setFill()
       UIRectFill(bounds)
+    } else if kind.isOld {
+      drawRainbow()
     }
 
     for (index, place) in places.enumerated() {
@@ -530,6 +532,28 @@ final class KeyboardUIView: UIView {
         later?.draw(place.key, place.area, upper: place.upperArea, down: down,
                     over: over.map { CGFloat($0) })
       }
+    }
+  }
+
+  /* The stripes of the 48K behind the keys, from the right edge to the
+     bottom; over the picture they would only be in the way */
+  private func drawRainbow() {
+    let scale = sizes.scale
+    /* Where they are at the top and at the bottom, from the right edge, and
+       the width of one: measured on a photo of the machine */
+    let top = bounds.maxX + 54 * scale, bottom = bounds.maxX - 97 * scale
+    let wide = 16 * scale
+    for (index, color) in [0xff3b2d, 0xfbb040, 0x5ecb2a, 0x1593e0]
+      .enumerated() {
+      let left = CGFloat(index) * wide
+      let path = UIBezierPath()
+      path.move(to: CGPoint(x: top + left, y: bounds.minY))
+      path.addLine(to: CGPoint(x: top + left + wide, y: bounds.minY))
+      path.addLine(to: CGPoint(x: bottom + left + wide, y: bounds.maxY))
+      path.addLine(to: CGPoint(x: bottom + left, y: bounds.maxY))
+      path.close()
+      UIColor(rgb: UInt32(color)).setFill()
+      path.fill()
     }
   }
 

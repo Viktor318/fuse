@@ -34,6 +34,8 @@ struct Message: Identifiable {
 final class Emulator: NSObject, ObservableObject {
   @Published var machines: [Machine] = []
   @Published var machine = "48"
+  /* Is there a ROM cartridge in the machine? */
+  @Published private(set) var cartridge = false
   @Published var paused = false
   @Published var message: Message?
   @Published var unsaved = false
@@ -304,6 +306,8 @@ final class Emulator: NSObject, ObservableObject {
       machines = list
     case FUSE_IOS_EVENT_MACHINE:
       machine = text
+    case FUSE_IOS_EVENT_CARTRIDGE:
+      cartridge = text == "1"
     case FUSE_IOS_EVENT_FAILED:
       message = Message(
         title: T("Error"),

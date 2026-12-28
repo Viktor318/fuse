@@ -70,6 +70,8 @@ void fuse_ios_reset( int hard );
 void fuse_ios_set_paused( int paused );
 void fuse_ios_tape_toggle( void );
 void fuse_ios_tape_rewind( void );
+/* Takes the ROM cartridge out, which resets the machine */
+void fuse_ios_eject_cartridge( void );
 
 /* Settings of the engine; none of them resets the machine */
 typedef enum fuse_ios_option {
@@ -106,8 +108,10 @@ typedef enum fuse_ios_event {
   FUSE_IOS_EVENT_RESUMED,	/* the saved session is running */
   FUSE_IOS_EVENT_BASIC_QUESTION,	/* text: the question */
   FUSE_IOS_EVENT_BASIC_SAVED,	/* text: the file */
-  FUSE_IOS_EVENT_UNSAVED	/* opening a file would drop a changed tape or
+  FUSE_IOS_EVENT_UNSAVED,	/* opening a file would drop a changed tape or
 				   disk; answer with fuse_ios_answer_unsaved */
+  FUSE_IOS_EVENT_CARTRIDGE	/* text: "1" if there is a ROM cartridge in the
+				   machine now, "0" if there isn't */
 } fuse_ios_event;
 
 /* The next event, or FUSE_IOS_EVENT_NONE; the text is UTF-8 */

@@ -37,6 +37,7 @@ private let texts: [String: String] = [
   "Load BASIC text": "BASIC szöveg betöltése",
   "Save BASIC as text": "BASIC mentése szövegként",
   "Open a file": "Fájl megnyitása",
+  "Remove the cartridge": "Kártya kivétele",
   "Recent files": "Legutóbbi fájlok",
   "Clear the list": "Lista törlése",
   "The file is no longer there: %@": "A fájl már nincs ott: %@",

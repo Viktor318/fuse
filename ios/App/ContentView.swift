@@ -420,6 +420,12 @@ struct ContentView: View {
           menu = nil
           browseFiles()
         }
+        if emulator.cartridge {
+          MenuRow(T("Remove the cartridge"), icon: "eject") {
+            menu = nil
+            fuse_ios_eject_cartridge()
+          }
+        }
         if !emulator.recent.isEmpty {
           MenuLine()
           Text(T("Recent files"))

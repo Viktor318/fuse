@@ -34,6 +34,8 @@
 #include "compat.h"
 #include "fuse.h"
 #include "fuse-engine.h"
+#include "peripherals/dck.h"
+#include "peripherals/if2.h"
 #include "session.h"
 #include "tape.h"
 #include "fuse_ios.h"
@@ -49,7 +51,8 @@ typedef enum command_type {
   COMMAND_OPEN, COMMAND_SAVE_SNAPSHOT, COMMAND_LOAD_BASIC, COMMAND_SAVE_BASIC,
   COMMAND_SELECT_MACHINE, COMMAND_RESET,
   COMMAND_PAUSE, COMMAND_SAVE_SESSION, COMMAND_TAPE_TOGGLE, COMMAND_TAPE_REWIND,
-  COMMAND_JOYSTICK_TYPE, COMMAND_OPTION, COMMAND_ANSWER_UNSAVED, COMMAND_STOP
+  COMMAND_EJECT_CARTRIDGE, COMMAND_JOYSTICK_TYPE, COMMAND_OPTION,
+  COMMAND_ANSWER_UNSAVED, COMMAND_STOP
 } command_type;
 
 typedef struct command {
@@ -87,6 +90,7 @@ static _Atomic unsigned int frames_run;
 static struct { int type, value; unsigned int frame; } held[ KEY_SLOTS ];
 static fuse_open_request question;
 static char current_machine[ 32 ];
+static int cartridge;
 static int joystick_type = JOYSTICK_TYPE_KEMPSTON;
 
 #ifdef __APPLE__
@@ -170,6 +174,8 @@ void fuse_ios_set_paused( int paused )
   { post( COMMAND_PAUSE, !!paused, 0, NULL ); }
 void fuse_ios_tape_toggle( void ) { post( COMMAND_TAPE_TOGGLE, 0, 0, NULL ); }
 void fuse_ios_tape_rewind( void ) { post( COMMAND_TAPE_REWIND, 0, 0, NULL ); }
+void fuse_ios_eject_cartridge( void )
+  { post( COMMAND_EJECT_CARTRIDGE, 0, 0, NULL ); }
 void fuse_ios_set_joystick_type( int type )
   { post( COMMAND_JOYSTICK_TYPE, type, 0, NULL ); }
 void fuse_ios_set_option( int option, int value )
@@ -288,6 +294,25 @@ check_machine( void )
     post_event( FUSE_IOS_EVENT_MACHINE, current_machine );
   }
   fuse_host_machine_info_free( info );
+}
+
+/* A cartridge can come with a file, a snapshot or the saved session, and go
+   with the machine */
+static void
+check_cartridge( void )
+{
+  int now = if2_active || dck_active;
+
+  if( now == cartridge ) return;
+  cartridge = now;
+  post_event( FUSE_IOS_EVENT_CARTRIDGE, now ? "1" : "0" );
+}
+
+static void
+eject_cartridge( void )
+{
+  if( if2_active ) fuse_host_eject_cartridge( FUSE_CARTRIDGE_INTERFACE2 );
+  if( dck_active ) fuse_host_eject_cartridge( FUSE_CARTRIDGE_TIMEX_DOCK );
 }
 
 /* Opening a file can end with a question; the ones with an obvious answer
@@ -526,6 +551,7 @@ run_command( const command *next, int *paused )
   case COMMAND_SAVE_SESSION: save_session(); break;
   case COMMAND_TAPE_TOGGLE: fuse_host_toggle_tape_play(); break;
   case COMMAND_TAPE_REWIND: fuse_host_rewind_tape(); break;
+  case COMMAND_EJECT_CARTRIDGE: eject_cartridge(); break;
   case COMMAND_JOYSTICK_TYPE: set_joystick_type( next->value ); break;
   case COMMAND_OPTION: set_option( next->value, next->pressed ); break;
   case COMMAND_ANSWER_UNSAVED: answer_unsaved( next->value ); break;
@@ -559,6 +585,7 @@ run_commands( int *paused )
     pthread_mutex_unlock( &lock );
 
     stop = run_command( &next, paused );
+    check_cartridge();
     free( next.text );
 
     pthread_mutex_lock( &lock );
@@ -619,6 +646,7 @@ engine_thread( void *unused )
     if( !error ) post_event( FUSE_IOS_EVENT_RESUMED, NULL );
   }
   check_machine();
+  check_cartridge();
   post_event( FUSE_IOS_EVENT_READY, current_machine );
 
   while( !run_commands( &paused ) ) {

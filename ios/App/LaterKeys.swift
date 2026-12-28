@@ -67,17 +67,17 @@ private struct Look {
                         (0.62, Tone(0x767b7c)), (1, Tone(0x6a6f6f))],
                   rim: [(0, Tone(0x9ba1a1, 0.75)), (1, Tone(0x9ba1a1, 0.75))])
     case .plus3:
-      return Look(base: Tone(0x131415), line: Tone(0x2e3032),
-                  front: [(0, Tone(0x0c0d0e)), (1, Tone(0x1d1e20))],
-                  top: [(0, Tone(0x3b3c3f)), (0.22, Tone(0x313234)),
-                        (0.62, Tone(0x505154)), (1, Tone(0x3e3f42))],
-                  rim: [(0, Tone(0x85878a, 0.75)), (1, Tone(0x85878a, 0.75))])
+      return Look(base: Tone(0x0b0c0d), line: Tone(0x232426),
+                  front: [(0, Tone(0x060707)), (1, Tone(0x131416))],
+                  top: [(0, Tone(0x202123)), (0.22, Tone(0x191a1c)),
+                        (0.62, Tone(0x2f3033)), (1, Tone(0x232426))],
+                  rim: [(0, Tone(0x6c6e71, 0.75)), (1, Tone(0x6c6e71, 0.75))])
     default:
-      return Look(base: Tone(0x2a2c31), line: Tone(0x42454c),
-                  top: [(0, Tone(0x141619)), (0.45, Tone(0x262a2f)),
-                        (1, Tone(0x565d67))],
-                  rim: [(0, Tone(0x9aa1ab)), (0.3, Tone(0x9aa1ab, 0.45)),
-                        (1, Tone(0x9aa1ab, 0.8))])
+      return Look(base: Tone(0x141517), line: Tone(0x2b2d31),
+                  top: [(0, Tone(0x0a0b0c)), (0.45, Tone(0x131416)),
+                        (1, Tone(0x2b2e33))],
+                  rim: [(0, Tone(0x7a7f87)), (0.3, Tone(0x7a7f87, 0.45)),
+                        (1, Tone(0x7a7f87, 0.8))])
     }
   }
 }

@@ -33,6 +33,7 @@ EXTRA_DIST += \
               examples/host-consumer.mk \
               hacking/host-migration.md \
               hacking/embedding-reference.md \
+              hacking/edsk.md \
               hacking/libspectrum-filesystem.md \
               hacking/metrics.txt \
               hacking/peripheral_tests.txt \

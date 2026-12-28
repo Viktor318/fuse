@@ -103,6 +103,7 @@ void check_snapshot_tape( void );
 void check_snapshot_capture( void );
 void check_rzx_media( void );
 void check_disk_snapshots( void );
+void check_edsk_examples( void );
 void check_snapshot_diagnostic( void *context, fuse_diagnostic_level level,
                                  const char *message );
 void write_disk_fixture( const char *filename );

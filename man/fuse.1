@@ -5983,7 +5983,7 @@ Opus Discovery file formats.
 .PP
 Fuse supports most of the above formats for writing:
 .I ".UDI .FDI .MGT .IMG .SAD .D80 .D40 .TRD .SCL .OPD .OPU .DSK"
-(only the old CPC format).
+(standard CPC format when lossless, otherwise extended DSK).
 .PP
 You can save disk images with any output
 format, just select the appropriate extension. (e.g.
@@ -6000,8 +6000,8 @@ contains three dumps of the loaded disk image at different details.
 Not all image formats can store all disk images.
 You cannot save a disk image with an inappropriate format
 that loses some information (e.g. variable track length or
-sector length). Classic CPCEMU .dsk images cannot store unformatted tracks,
-so a newly inserted blank disk must be saved in another format, such as UDI.
+sector length). Classic CPCEMU .dsk images cannot store unformatted tracks;
+Fuse uses extended DSK for these, including newly inserted blank disks.
 .\"
 .\"------------------------------------------------------------------
 .\"
@@ -6013,7 +6013,14 @@ the value may be random between consecutive reads of the same sector.
 Two disk image formats (Extended DSK and UDI) can store this type
 of data.
 Fuse can read and use weak sector data from EDSK and UDI files when
-present, and can save back weak sector data to UDI image format.
+present, and can save current weak sector data to UDI or extended DSK.
+Ordinary .dsk saving and snapshot disk inclusion use the same validated
+exporters: standard CPC when lossless, otherwise extended DSK. Extended DSK
+uses multiple copies for weak bytes and preserves track lengths, sector
+positions, representable CRC/gap data and full 32K captured read streams.
+Fuse checks that the chosen format can preserve the current layout before
+saving. Unsupported layouts and formats unable to store captured read streams
+are rejected rather than silently losing them.
 .\"
 .\"------------------------------------------------------------------
 .\"

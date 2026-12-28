@@ -335,6 +335,7 @@ host_operation_test_files = \
   unittests/integration/host-operations-snapshot.c \
   unittests/integration/host-operations-disk.c \
   unittests/integration/host-operations-disk-snapshot.c \
+  unittests/integration/host-operations-edsk-export.c \
   unittests/integration/host-operations-peripherals.c \
   unittests/integration/host-operations-capture.c
 
@@ -775,7 +776,7 @@ check-host-operations: unittests/legacyenginelinktest unittests/legacyenginesour
 	  for consumer in legacyenginelinktest legacyenginesourcetest; do \
 	    for mode in success runtime-settings filesystem-oracle filesystem tape-contract tape-info tape-navigation tape-deck tape-recording rom-tape-roundtrip trapped-recording autoload-success autoload-failure \
 	      open-auto open-noauto open-custom open-reset-failure open-snapshot open-snapshot-joystick open-fallback open-rzx-stop open-rzx-embedded open-rzx-external record-rzx record-rzx-media record-rzx-restore record-rzx-rollback record-rzx-movie open-pok host-binary host-poke-finder open-floppy floppy-merge cartridge-lifecycle \
-	      disk-save disk-save-beta disk-snapshot microdrive rs232 machine-buttons screenshots svg-capture live-movie psg-logging profile host-quit host-quit-shutdown \
+	      disk-save disk-save-beta disk-snapshot edsk-export microdrive rs232 machine-buttons screenshots svg-capture live-movie psg-logging profile host-quit host-quit-shutdown \
 	      reset-failure select-failure peripheral-reset-failure peripheral-select-failure; do \
 	      "$$root/$$consumer$(EXEEXT)" --host-operations-test "$$mode" "$$roms"; \
 	    done; \

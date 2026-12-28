@@ -251,6 +251,8 @@ private struct SoundPage: View {
 }
 
 private struct KeyboardPage: View {
+  @AppStorage("keyboard") private var keyboard = ""
+  @AppStorage("defaultKeyboard") private var defaultKeyboard = "48"
   @AppStorage("keyOpacity") private var strength = 0.4
   @AppStorage("stickyShift") private var stickyShift = false
   @AppStorage("lockShift") private var lockShift = false
@@ -260,6 +262,18 @@ private struct KeyboardPage: View {
   @AppStorage("vibrationStrength") private var vibrationStrength = 0.5
 
   var body: some View {
+    Section {
+      Picker(T("Current keyboard"), selection: $keyboard) {
+        Text(T("Automatic")).tag("")
+        ForEach(KeyboardKind.allCases) { Text($0.name).tag($0.rawValue) }
+      }
+      Picker(T("Default keyboard"), selection: $defaultKeyboard) {
+        ForEach(KeyboardKind.allCases) { Text($0.name).tag($0.rawValue) }
+      }
+      .disabled(!keyboard.isEmpty)
+    } footer: {
+      Text(T("Automatic: the keyboard of the machine. If there is none for it, the default one is shown."))
+    }
     Section {
       SliderRow(name: "Strength of the keys on the picture", value: $strength,
                 range: Settings.strengths, literal: true)

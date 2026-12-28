@@ -22,7 +22,7 @@ import Foundation
 enum Setting: String {
   case resume, stayAwake, clearMenus, smooth, border, sharp
   case speakerVolume, ayVolume, ayStereo
-  case keyOpacity, stickyShift, lockShift
+  case keyboard, defaultKeyboard, keyOpacity, stickyShift, lockShift
   case click, clickVolume, vibration, vibrationStrength
   case joystick, joystickScale, joystickStrength
   case startMachine, speed
@@ -34,6 +34,7 @@ enum Settings {
     .resume: true, .stayAwake: true, .clearMenus: true,
     .smooth: false, .border: 0, .sharp: true,
     .speakerVolume: 50.0, .ayVolume: 50.0, .ayStereo: 1,
+    .keyboard: "", .defaultKeyboard: "48",
     .keyOpacity: 0.4, .stickyShift: false, .lockShift: false,
     .click: false, .clickVolume: 0.5,
     .vibration: false, .vibrationStrength: 0.5,

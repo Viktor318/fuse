@@ -78,6 +78,11 @@ private let texts: [String: String] = [
   "Volume of the AY": "AY hangereje",
   "AY stereo": "AY sztereó",
   "Mono": "Monó",
+  "Current keyboard": "Aktuális billentyűzet",
+  "Default keyboard": "Alapértelmezett billentyűzet",
+  "Automatic": "Automatikus",
+  "Automatic: the keyboard of the machine. If there is none for it, the default one is shown.":
+    "Automatikus: a géphez illő billentyűzet. Ha a géphez nincs saját, akkor az alapértelmezett jelenik meg.",
   "Strength of the keys on the picture": "Gombok erőssége a képen",
   "Sticky SHIFT keys": "Beragadó SHIFT gombok",
   "Until the next key": "A következő gombig",

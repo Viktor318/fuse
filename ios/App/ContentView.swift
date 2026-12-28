@@ -45,6 +45,13 @@ struct ContentView: View {
   @AppStorage("joystickStrength") private var joystickStrength = 0.5
   @AppStorage("stayAwake") private var stayAwake = true
   @AppStorage("clearMenus") private var clearMenus = true
+  @AppStorage("keyboard") private var keyboard = ""
+  @AppStorage("defaultKeyboard") private var defaultKeyboard = "48"
+
+  private var kind: KeyboardKind {
+    KeyboardKind(chosen: keyboard, other: defaultKeyboard,
+                 machine: emulator.machine)
+  }
 
   var body: some View {
     screen
@@ -80,10 +87,14 @@ struct ContentView: View {
          Higher in landscape, and the picture would have to be smaller; on
          the smaller iPads that comes a little sooner. */
       let share: CGFloat = height > 900 ? 0.4355 : fullScreen ? 0.407 : 0.42
-      let keyboardHeight = min(
-        KeyboardUIView.fullHeight,
-        window.size.width * KeyboardUIView.fullHeight / 1024,
-        height * share)
+      let whole = kind.height(landscape: landscape)
+      /* The picture is as wide as the window in portrait: a higher keyboard
+         gets only what that leaves */
+      let room = landscape ? whole :
+        max(window.size.width * KeyboardKind.height / 1024,
+            height - (fullScreen ? 0 : 50) - window.size.width * 0.75)
+      let keyboardHeight = min(whole, window.size.width * whole / 1024,
+                               height * share, room)
 
       ZStack(alignment: .topLeading) {
         VStack(spacing: 0) {
@@ -92,7 +103,7 @@ struct ContentView: View {
                   keyboardHeight: keyboardHeight)
           if solid {
             /* In landscape as wide as on the picture */
-            KeyboardView()
+            KeyboardView(kind: kind)
               .frame(height: keyboardHeight)
               .padding(.horizontal, landscape
                 ? OverlayKeyboardView.side(window.size.width) : 0)
@@ -227,7 +238,8 @@ struct ContentView: View {
          the joystick where the keyboard isn't */
       VStack(spacing: 0) {
         if over && showKeyboard && keyboardOnTop {
-          OverlayKeyboardView(strength: $strength, onTop: $keyboardOnTop)
+          OverlayKeyboardView(kind: kind, strength: $strength,
+                              onTop: $keyboardOnTop)
             .frame(height: keyboardHeight)
         }
         if showJoystick {
@@ -237,7 +249,8 @@ struct ContentView: View {
           Spacer(minLength: 0)
         }
         if over && showKeyboard && !keyboardOnTop {
-          OverlayKeyboardView(strength: $strength, onTop: $keyboardOnTop)
+          OverlayKeyboardView(kind: kind, strength: $strength,
+                              onTop: $keyboardOnTop)
             .frame(height: keyboardHeight)
         }
       }

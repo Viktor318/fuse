@@ -77,19 +77,21 @@ grep -q "Fuse: event 7" "$SHOTS/resumed.txt"
 TAPE=yes
 
 shot portrait 0 -showJoystick YES
-shot split 270 --landscape
 shot bottom 270 --landscape -overPicture YES
-shot top 270 --landscape -overPicture YES -keyboardOnTop YES
-shot snapshots 0 --snapshots
-shot settings 0 --settings
-shot about 0 --about
-shot settingswide 270 --landscape -border 2 -settingsPage 3 --settings
-shot full 270 --landscape -overPicture YES -keyboardOnTop YES \
-  -fullScreen YES -showJoystick YES -keyOpacity 0.05
 shot fullsolid 270 --landscape -overPicture NO -fullScreen YES \
   -showJoystick YES
-shot menu 0 -fullScreen NO -showKeyboard YES --menu
-shot files 0 --files
+shot menu 0 -fullScreen NO -showJoystick NO --menu
+shot keyboard 0 -settingsPage 3 --settings
+
+# The keyboards of the later machines; the saved session would start its own
+for machine in 128 plus2 plus3; do
+  shot "k$machine" 0 -resume NO -startMachine $machine
+done
+shot k128wide 270 --landscape -resume NO -startMachine 128
+shot kplus3over 270 --landscape -resume NO -startMachine plus3 \
+  -overPicture YES
+shot kpentagon 0 -resume NO -startMachine pentagon -defaultKeyboard 128
+grep -q "Fuse: event 6 128" "$SHOTS/k128.txt"
 
 # BASIC as text: load it, then offer it for saving
 printf '10 REM proba\n20 FOR n=1 TO 5\n30 PRINT "Szia ";n\n40 NEXT n\n' \

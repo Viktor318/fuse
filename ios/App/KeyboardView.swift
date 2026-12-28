@@ -119,10 +119,13 @@ struct KeyboardView: UIViewRepresentable {
   /* The strength of the keys, 0 to 1, when they are over the picture;
      nil: a keyboard of its own */
   var over: Double?
+  @AppStorage("stickyShift") var stickyShift = false
+  @AppStorage("lockShift") var lockShift = false
 
   func makeUIView(context: Context) -> KeyboardUIView { KeyboardUIView() }
   func updateUIView(_ view: KeyboardUIView, context: Context) {
     view.over = over
+    view.sticky = !stickyShift ? .off : lockShift ? .locked : .nextKey
   }
 }
 
@@ -246,6 +249,18 @@ final class KeyboardUIView: UIView {
   private var touched: [UITouch: Int32] = [:]
   /* Shifts stay down after a tap, until the next key */
   private var latched = Set<Int32>()
+
+  /* How long a shift is down after a tap: not at all, until the next key, or
+     until the next tap on it */
+  enum Sticky { case off, nextKey, locked }
+  var sticky = Sticky.off {
+    didSet {
+      if sticky != oldValue {
+        releaseLatched()
+        setNeedsDisplay()
+      }
+    }
+  }
   private var usedShift = false
   private static let shifts: Set<Int32> =
     [SpectrumKey.caps, SpectrumKey.symbol]
@@ -579,13 +594,15 @@ final class KeyboardUIView: UIView {
     for touch in touches {
       guard let code = touched.removeValue(forKey: touch) else { continue }
       if KeyboardUIView.shifts.contains(code) && !usedShift &&
-          Settings.bool(.stickyShift) {
+          sticky != .off {
         latched.insert(code)
         /* Both shifts: extended mode, nothing to wait for */
         if latched == KeyboardUIView.shifts { releaseLatched() }
       } else {
         fuse_ios_spectrum_key(code, 0)
-        if !KeyboardUIView.shifts.contains(code) { releaseLatched() }
+        if !KeyboardUIView.shifts.contains(code) && sticky == .nextKey {
+          releaseLatched()
+        }
       }
     }
     setNeedsDisplay()

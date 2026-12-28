@@ -252,7 +252,8 @@ private struct SoundPage: View {
 
 private struct KeyboardPage: View {
   @AppStorage("keyOpacity") private var strength = 0.4
-  @AppStorage("stickyShift") private var stickyShift = true
+  @AppStorage("stickyShift") private var stickyShift = false
+  @AppStorage("lockShift") private var lockShift = false
   @AppStorage("click") private var click = false
   @AppStorage("clickVolume") private var clickVolume = 0.5
   @AppStorage("vibration") private var vibration = false
@@ -265,11 +266,20 @@ private struct KeyboardPage: View {
     }
     Section {
       Toggle(T("Sticky SHIFT keys"), isOn: $stickyShift)
+      if stickyShift {
+        Picker(T("Sticky SHIFT keys"), selection: $lockShift) {
+          Text(T("Until the next key")).tag(false)
+          Text(T("Continuously")).tag(true)
+        }
+        .pickerStyle(.inline)
+        .labelsHidden()
+      }
     } footer: {
-      Text(T("""
-        On: after a tap, CAPS SHIFT and SYMBOL SHIFT stay down until the \
-        next key. Off: they have to be held, as on the Spectrum.
-        """))
+      Text(!stickyShift
+        ? T("CAPS SHIFT and SYMBOL SHIFT have to be held, as on the Spectrum.")
+        : lockShift
+        ? T("After a tap the SHIFT key stays down until it is tapped again.")
+        : T("After a tap the SHIFT key stays down until the next key."))
     }
     Section {
       Toggle(T("Click when a key is pressed"), isOn: $click)

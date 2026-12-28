@@ -33,7 +33,7 @@ private let texts: [String: String] = [
   "Play / Stop": "Lejátszás / Leállítás",
   "Rewind": "Visszatekerés",
   "Save snapshot": "Pillanatkép mentése",
-  "Load snapshot…": "Pillanatkép betöltése…",
+  "Load snapshot": "Pillanatkép betöltése",
   "Snapshots": "Pillanatképek",
   "No saved snapshots": "Nincs mentett pillanatkép",
   "Browse…": "Tallózás…",

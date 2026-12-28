@@ -253,10 +253,9 @@ struct ContentView: View {
     }
   }
 
-  /* In the order of the toolbar */
+  /* In the order of the toolbar, without the pause */
   private func fullScreenButtons(landscape: Bool) -> some View {
     HStack(spacing: 6) {
-      pauseButton
       joystickButton
       keyboardButton
       modeButton(landscape: landscape)
@@ -378,7 +377,7 @@ private struct MoreRows: View {
   var body: some View {
     VStack(spacing: 0) {
       MenuRow(T("Save snapshot"), icon: "camera") { choose(save) }
-      MenuRow(T("Load snapshot…"), icon: "clock.arrow.circlepath") {
+      MenuRow(T("Load snapshot"), icon: "clock.arrow.circlepath") {
         choose(load)
       }
       MenuRow(T("Tape"), icon: "recordingtape",

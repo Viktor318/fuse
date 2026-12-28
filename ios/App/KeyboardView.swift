@@ -216,7 +216,7 @@ final class KeyboardUIView: UIView {
       M~PAUSE~.~PI~INVERSE
       """) + [Key(code: SpectrumKey.symbol, main: "SYMBOL SHIFT"),
               Key(code: SpectrumKey.space, main: "SPACE", keyword: "BREAK",
-                  width: 1.25)],
+                  width: 1.5)],
   ]
 
   /* The five rows of the 128K, +2 and +3 */
@@ -363,11 +363,10 @@ final class KeyboardUIView: UIView {
     let scale = bounds.height / KeyboardKind.height
     let line = KeyboardUIView.lineHeight * scale
     let height = KeyboardUIView.keyHeight * scale
-    /* The bottom row is as wide as the keyboard; the others are a little to
-       the right, as on the machine. The space on the left of the numbers is
-       the same as on the right of the row below them. */
-    let unit = bounds.width / 10.5
-    let shift: [CGFloat] = [0.15, 0.35, 0.5, 0]
+    /* The rows begin where they do on the machine: that of Q half a key to
+       the right of the numbers and CAPS SHIFT, that of A three quarters */
+    let unit = bounds.width / 10.75
+    let shift: [CGFloat] = [0, 0.5, 0.75, 0]
     var y: CGFloat = 0
     for (row, keys) in KeyboardUIView.rows.enumerated() {
       /* The numbers have two lines above them */

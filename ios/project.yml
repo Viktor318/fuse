@@ -11,8 +11,8 @@ configFiles:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.19"
-    CURRENT_PROJECT_VERSION: "19"
+    MARKETING_VERSION: "0.20"
+    CURRENT_PROJECT_VERSION: "20"
 targets:
   Fuse:
     type: application
@@ -60,7 +60,7 @@ targets:
             UTTypeTagSpecification:
               public.filename-extension:
                 [tap, tzx, pzx, csw, z80, sna, szx, sp, dsk, trd, scl, fdi,
-                 udi, mgt, img, opd, opu, d80, d40, rzx, dck, mdr, scr]
+                 udi, mgt, img, opd, opu, d80, d40, rzx, dck, mdr, scr, rom]
           - UTTypeIdentifier: hu.viktor318.fuse.basic-text
             UTTypeDescription: BASIC
             UTTypeConformsTo: [public.plain-text]

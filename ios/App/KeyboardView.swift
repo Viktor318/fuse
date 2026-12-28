@@ -132,7 +132,7 @@ struct KeyboardView: UIViewRepresentable {
   }
 }
 
-private extension UIColor {
+extension UIColor {
   convenience init(rgb: UInt32) {
     self.init(red: CGFloat(rgb >> 16 & 0xff) / 255,
               green: CGFloat(rgb >> 8 & 0xff) / 255,
@@ -140,7 +140,7 @@ private extension UIColor {
   }
 }
 
-private struct Key {
+struct Key {
   let code: Int32
   let main: String
   /* keyword: on the key; symbol: with Symbol Shift; above and below: in
@@ -157,23 +157,6 @@ private struct Key {
   var isShift: Bool {
     shift == nil && (code == SpectrumKey.caps || code == SpectrumKey.symbol)
   }
-}
-
-/* The colours of a keyboard */
-private struct Look {
-  let key, edge, down, back: UInt32
-  var italic = false
-
-  static let looks: [KeyboardKind: Look] = [
-    .spectrum48: Look(key: 0x48666e, edge: 0x5d7d86, down: 0x86a5ae,
-                      back: 0x17181b),
-    .spectrum128: Look(key: 0x232427, edge: 0x34363b, down: 0x6a6e78,
-                       back: 0x000000),
-    .plus2: Look(key: 0x666a73, edge: 0x4a4d55, down: 0x9da1ab,
-                 back: 0x000000, italic: true),
-    .plus3: Look(key: 0x232427, edge: 0x4a4c52, down: 0x6a6e78,
-                 back: 0x000000, italic: true),
-  ]
 }
 
 final class KeyboardUIView: UIView {
@@ -237,7 +220,8 @@ final class KeyboardUIView: UIView {
   ]
 
   /* The five rows of the 128K, +2 and +3 */
-  private static let laterRows: [[Key]] = {
+  private static func laterRows(_ kind: KeyboardKind) -> [[Key]] {
+    let is128 = kind == .spectrum128
     let caps = SpectrumKey.caps, symbol = SpectrumKey.symbol
     func with(_ shift: Int32, _ key: Character, _ name: String,
               _ width: CGFloat = 1) -> Key {
@@ -252,8 +236,9 @@ final class KeyboardUIView: UIView {
     let second: [Key] = [with(caps, "0", "DELETE", 1.6),
                          with(caps, "9", "GRAPH")]
     let third: [Key] = [
-      Key(code: symbol, main: "EXTEND MODE", width: 1.6, shift: caps),
-      with(caps, "1", "EDIT", 1.25)]
+      Key(code: symbol, main: "EXTEND MODE", width: is128 ? 1.6 : 1.8,
+          shift: caps),
+      with(caps, "1", "EDIT", is128 ? 1.25 : 1)]
     let fourth: [Key] = [Key(code: caps, main: "CAPS SHIFT", width: 2.25),
                          with(caps, "2", "CAPS LOCK")]
     let last: [Key] = [
@@ -269,11 +254,12 @@ final class KeyboardUIView: UIView {
     all.append(first + letters(0) + [with(caps, " ", "BREAK", 1.6)])
     all.append(second + letters(1))
     all.append(third + letters(2) +
-               [Key(code: SpectrumKey.enter, main: "ENTER", width: 1.75)])
+               [Key(code: SpectrumKey.enter, main: "ENTER",
+                    width: is128 ? 1.75 : 1.8)])
     all.append(fourth + letters(3) + end)
     all.append(last)
     return all
-  }()
+  }
 
   var kind = KeyboardKind.spectrum48 {
     didSet {
@@ -283,7 +269,8 @@ final class KeyboardUIView: UIView {
       setNeedsLayout()
     }
   }
-  private var look: Look { Look.looks[kind]! }
+  /* What is between the keys */
+  private var ground: UIColor { UIColor(rgb: kind.isOld ? 0x17181b : 0) }
 
   var over: Double? {
     didSet {
@@ -295,7 +282,7 @@ final class KeyboardUIView: UIView {
 
   private func setBackground() {
     isOpaque = over == nil
-    backgroundColor = over == nil ? UIColor(rgb: look.back) : .clear
+    backgroundColor = over == nil ? ground : .clear
   }
 
   /* The letters can be read also when the keys are at their faintest */
@@ -307,7 +294,6 @@ final class KeyboardUIView: UIView {
     let key: Key
     let area, body: CGRect
     var upperArea: CGRect?
-    var upperBody: CGRect?
 
     func contains(_ point: CGPoint) -> Bool {
       area.contains(point) || upperArea?.contains(point) ?? false
@@ -331,8 +317,6 @@ final class KeyboardUIView: UIView {
     var enter: CGFloat = 20
     var space: CGFloat = 22
     var label: CGFloat = 14.2	// above and below the keys
-    var beside: CGFloat = 14.2	// STOP on the later machines
-    var more: CGFloat = 0	// how much higher the keys are in portrait
   }
   private var sizes = Sizes()
   /* The pressed keys, by their place in the list */
@@ -403,58 +387,29 @@ final class KeyboardUIView: UIView {
     measure(scale)
   }
 
+  /* What draws the keys of the 128K, +2 and +3 */
+  private var later: LaterKeys?
+
   private func layoutLater() {
-    let scale = min(bounds.width / 1024, bounds.height / KeyboardKind.height)
+    let rows = KeyboardUIView.laterRows(kind)
     let unit = bounds.width / 13.6
     let height = bounds.height / 5
-    for (row, keys) in KeyboardUIView.laterRows.enumerated() {
+    for (row, keys) in rows.enumerated() {
       var x: CGFloat = 0
       for key in keys {
         let area = CGRect(x: x, y: CGFloat(row) * height,
                           width: key.width * unit, height: height)
-        var place = Place(key: key, area: area,
-                          body: area.insetBy(dx: 2 * scale, dy: 2 * scale))
+        var place = Place(key: key, area: area, body: area)
         if key.code == SpectrumKey.enter {
-          let upper = CGRect(x: area.maxX - unit, y: area.minY - height,
-                             width: unit, height: height)
-          place.upperArea = upper
-          place.upperBody = upper.insetBy(dx: 2 * scale, dy: 2 * scale)
+          place.upperArea = CGRect(x: area.maxX - unit, y: area.minY - height,
+                                   width: unit, height: height)
         }
         places.append(place)
         x += area.width
       }
     }
-    measureLater(scale, more: max(0, height / scale - 84.2))
-  }
-
-  private func measureLater(_ scale: CGFloat, more: CGFloat) {
-    var labels: [(String, CGFloat)] = [], words: [(String, CGFloat)] = []
-    var beside: [(String, CGFloat)] = []
-    let basic: CGFloat = look.italic ? 30 + more * 0.4 : 27 + more * 0.5
-    let letter = basic * scale
-    let margin: CGFloat = (look.italic ? 16 : 8) * scale
-    for place in places {
-      let key = place.key, width = place.body.width
-      if KeyboardUIView.wide.contains(key.main) {
-        continue
-      } else if key.main.count > 1 {
-        for word in key.main.split(separator: " ") {
-          words.append((String(word), width - margin))
-        }
-      } else if !key.keyword.isEmpty {
-        labels.append((key.above, width - 3 * scale))
-        labels.append((key.below, width - 3 * scale))
-        if !key.isNumber { labels.append((key.keyword, width - 3 * scale)) }
-        if key.hasWord {
-          beside.append((key.symbol, width - 15 * scale -
-                           self.width(of: key.main, size: letter)))
-        }
-      }
-    }
-    sizes = Sizes(scale: scale, letter: letter, sign: 20 * scale,
-                  word: fit(15.2 * scale, words), enter: 20 * scale,
-                  space: 30 * scale, label: fit(14.2 * scale, labels),
-                  beside: fit(14.2 * scale, beside), more: more)
+    later = LaterKeys(kind: kind, keys: rows.flatMap { $0 }, unit: unit,
+                      height: height)
   }
 
   private func measure(_ scale: CGFloat) {
@@ -500,10 +455,7 @@ final class KeyboardUIView: UIView {
   }
 
   private func font(_ size: CGFloat) -> UIFont {
-    let font = UIFont.systemFont(ofSize: size, weight: .bold)
-    guard look.italic, let slanted = font.fontDescriptor
-      .withSymbolicTraits([.traitBold, .traitItalic]) else { return font }
-    return UIFont(descriptor: slanted, size: size)
+    UIFont.systemFont(ofSize: size, weight: .bold)
   }
 
   private func width(of text: String, size: CGFloat) -> CGFloat {
@@ -547,7 +499,7 @@ final class KeyboardUIView: UIView {
   }
 
   /* The colours of the names above the numbers */
-  private static let inks: [String: UIColor] = [
+  static let inks: [String: UIColor] = [
     "BLUE": UIColor(rgb: 0x5b6cf0), "RED": UIColor(rgb: 0xff3b36),
     "MAGENTA": UIColor(rgb: 0xe052d2), "GREEN": UIColor(rgb: 0x35c94a),
     "CYAN": UIColor(rgb: 0x3fd8e0), "YELLOW": UIColor(rgb: 0xf6ec2e),
@@ -563,8 +515,7 @@ final class KeyboardUIView: UIView {
     if let over = over {
       /* The picture can have the colours of the texts: something dark
          behind them, as strong as the keys */
-      UIColor(rgb: look.back).withAlphaComponent(CGFloat(over) * 0.75)
-        .setFill()
+      ground.withAlphaComponent(CGFloat(over) * 0.75).setFill()
       UIRectFill(bounds)
     }
 
@@ -574,7 +525,8 @@ final class KeyboardUIView: UIView {
       if kind.isOld {
         drawOld(place.key, place.body, down: down)
       } else {
-        drawLater(place, down: down)
+        later?.draw(place.key, place.area, upper: place.upperArea, down: down,
+                    over: over.map { CGFloat($0) })
       }
     }
   }
@@ -615,167 +567,13 @@ final class KeyboardUIView: UIView {
     }
   }
 
-  /* On the later machines the texts are on the keys: on the 128K all of
-     them, on the +2 and +3 only a few */
-  private func drawLater(_ place: Place, down: Bool) {
-    let key = place.key, body = place.body
-    let scale = sizes.scale, more = sizes.more * scale
-    if let upper = place.upperBody {
-      drawBody(KeyboardUIView.enter(upper, body, radius: 5), down: down)
-      if look.italic {
-        drawEdge(KeyboardUIView.enter(edge(upper, open: true), edge(body),
-                                      radius: 4))
-      }
-    } else {
-      drawBody(UIBezierPath(roundedRect: body, cornerRadius: 5), down: down)
-      if look.italic {
-        let inner = edge(body)
-        let path = UIBezierPath(roundedRect: inner, cornerRadius: 4)
-        let outside = KeyboardUIView.corners(body)
-        for (index, corner) in KeyboardUIView.corners(inner).enumerated() {
-          path.move(to: outside[index])
-          path.addLine(to: corner)
-        }
-        drawEdge(path)
-      }
-    }
-
-    /* The top of the +2 and +3 keys is a little higher than their middle */
-    let middle = CGPoint(x: body.midX,
-                         y: body.midY - (look.italic ? 3 * scale : 0))
-    if let arrow = Arrow(rawValue: key.main) {
-      let flat = arrow == .left || arrow == .right
-      let width = (flat ? 26 : 19.5) * scale
-      let height = (flat ? 19.5 : 26) * scale
-      drawArrow(arrow, in: CGRect(x: middle.x - width / 2,
-                                  y: middle.y - height / 2,
-                                  width: width, height: height))
-    } else if key.main.count > 1 {
-      let wide = KeyboardUIView.wide.contains(key.main)
-      let size = wide ? sizes.enter : sizes.word
-      /* EXTEND MODE has no room for it in one line */
-      let lines = wide && key.main != "EXTEND MODE" ? [key.main]
-        : key.main.split(separator: " ").map(String.init)
-      for (index, text) in lines.enumerated() {
-        let line = CGFloat(index) - CGFloat(lines.count - 1) / 2
-        put(text, middle.x, middle.y + line * size * 1.15, size)
-      }
-    } else if key.keyword.isEmpty {
-      put(key.main, middle.x, middle.y, sizes.space)
-    } else if look.italic {
-      drawPlus(key, body)
-    } else {
-      draw128(key, body, more: more)
-    }
-  }
-
-  private func put(_ text: String, _ x: CGFloat, _ y: CGFloat,
-                   _ size: CGFloat, _ align: NSTextAlignment = .center) {
-    write(text, in: CGRect(x: x, y: y, width: 0, height: 0), size: size,
-          color: .white, align: align)
-  }
-
-  /* The names on the wide keys of the later machines, larger than those on
-     the others */
-  private static let wide: Set<String> =
-    ["ENTER", "BREAK", "DELETE", "EXTEND MODE", "CAPS SHIFT"]
-
-  /* These have keys of their own on the later machines */
-  private static let moved: Set<String> = ["O", "P", "N", "M"]
-
-  private func draw128(_ key: Key, _ body: CGRect, more: CGFloat) {
-    let scale = sizes.scale, label = sizes.label
-    let first = body.minY + 9 * scale + more * 0.15
-    put(key.above, body.midX, first, label)
-    put(key.below, body.midX, first + more * 0.15 + label * 1.12, label)
-    let bottom = body.maxY - 15 * scale - more * 0.2
-    put(key.main, body.minX + 7 * scale, bottom + scale, sizes.letter, .left)
-    if key.isNumber {
-      let half = (6.5 * scale).rounded()
-      drawGraphic(key, x: body.midX - half,
-                  y: body.minY + 38 * scale + more * 0.35, half: half)
-    } else {
-      put(key.keyword, body.midX,
-          body.minY + 11 * scale + more * 0.5 + label * 2.35, label)
-    }
-    guard !KeyboardUIView.moved.contains(key.main) else { return }
-    put(key.symbol, body.maxX - 6 * scale, bottom + scale,
-        key.hasWord ? sizes.beside :
-          key.symbol.count > 1 ? sizes.sign * 0.9 : sizes.sign, .right)
-  }
-
-  private func drawPlus(_ key: Key, _ body: CGRect) {
-    let scale = sizes.scale
-    put(key.main, body.minX + 14 * scale, body.minY + body.height * 0.6,
-        sizes.letter, .left)
-    let top = body.minY + body.height * 0.24
-    if key.symbol.count == 1 && !KeyboardUIView.moved.contains(key.main) {
-      put(key.symbol, body.minX + 15 * scale, top, sizes.sign, .left)
-    }
-    if let word = ["R": "RUN", "I": "CODE"][key.main] {
-      put(word, body.maxX - 9 * scale, top, sizes.beside, .right)
-    }
-  }
-
-  private static func corners(_ area: CGRect) -> [CGPoint] {
-    let inner = area.insetBy(dx: 1, dy: 1)
-    return [CGPoint(x: inner.minX, y: inner.minY),
-            CGPoint(x: inner.maxX, y: inner.minY),
-            CGPoint(x: inner.minX, y: inner.maxY),
-            CGPoint(x: inner.maxX, y: inner.maxY)]
-  }
-
-  /* The flat top of a key of the +2 and +3; open: goes on in the row below */
-  private func edge(_ body: CGRect, open: Bool = false) -> CGRect {
-    let scale = sizes.scale
-    return CGRect(x: body.minX + 6 * scale, y: body.minY + 4 * scale,
-                  width: body.width - 12 * scale,
-                  height: body.height - (open ? 4 : 15) * scale)
-  }
-
-  private func drawEdge(_ path: UIBezierPath) {
-    UIColor(rgb: over == nil ? look.edge : 0xa8acb4)
-      .withAlphaComponent(over == nil ? 1 : 0.35).setStroke()
-    path.lineWidth = 1
-    path.stroke()
-  }
-
-  /* The shape of the ENTER key: the upper part is above the right end of
-     the lower one */
-  private static func enter(_ upper: CGRect, _ lower: CGRect,
-                            radius: CGFloat) -> UIBezierPath {
-    let points = [
-      CGPoint(x: upper.minX, y: upper.minY),
-      CGPoint(x: upper.maxX, y: upper.minY),
-      CGPoint(x: lower.maxX, y: lower.maxY),
-      CGPoint(x: lower.minX, y: lower.maxY),
-      CGPoint(x: lower.minX, y: lower.minY),
-      CGPoint(x: upper.minX, y: lower.minY),
-    ]
-    func toward(_ from: CGPoint, _ to: CGPoint) -> CGPoint {
-      let length = max(1, hypot(to.x - from.x, to.y - from.y))
-      return CGPoint(x: from.x + (to.x - from.x) * radius / length,
-                     y: from.y + (to.y - from.y) * radius / length)
-    }
-    let path = UIBezierPath()
-    for (index, corner) in points.enumerated() {
-      let before = points[(index + points.count - 1) % points.count]
-      let after = points[(index + 1) % points.count]
-      let start = toward(corner, before)
-      if index == 0 { path.move(to: start) } else { path.addLine(to: start) }
-      path.addQuadCurve(to: toward(corner, after), controlPoint: corner)
-    }
-    path.close()
-    return path
-  }
-
   private func drawBody(_ shape: UIBezierPath, down: Bool) {
     /* A pressed key is to be seen also when they are faint */
     let strength = CGFloat(over ?? 1)
-    UIColor(rgb: down ? look.down : look.key)
+    UIColor(rgb: down ? 0x86a5ae : 0x48666e)
       .withAlphaComponent(down ? max(strength, 0.7) : strength).setFill()
     shape.fill()
-    UIColor(rgb: over == nil ? look.edge : kind.isOld ? 0x9dbbc4 : 0xa8acb4)
+    UIColor(rgb: over == nil ? 0x5d7d86 : 0x9dbbc4)
       .withAlphaComponent(over == nil ? 1 : 0.3 + strength * 0.4).setStroke()
     shape.stroke()
   }

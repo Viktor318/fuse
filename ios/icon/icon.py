@@ -37,7 +37,8 @@ def v2():      # one key
     key(k,190,196,640,600,84,62,'F',400,'FUSE',148);return s
 
 assets = Path(__file__).resolve().parent.parent / "App/Assets.xcassets"
-icon = Image.frombuffer("RGBA", (N, N), bytes(v2().get_data()), "raw", "BGRA",
-                        0, 1).convert("RGB")
+surface = v2()  # has to be kept while its data is read
+icon = Image.frombuffer("RGBA", (N, N), bytes(surface.get_data()), "raw",
+                        "BGRA", 0, 1).convert("RGB")
 icon.save(assets / "AppIcon.appiconset/icon.png")
 icon.resize((216, 216), Image.LANCZOS).save(assets / "Logo.imageset/logo.png")

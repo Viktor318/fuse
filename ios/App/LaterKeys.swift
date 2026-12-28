@@ -138,17 +138,24 @@ final class LaterKeys {
                 width - 14 * size)
     let names = keys.filter { $0.width == 1 && $0.main.count > 1 &&
                               $0.main != "GRAPH" && !$0.isShift }
-    name = fit(is128 ? 14.2 : 18.5,
+    name = fit(is128 ? 14.2 : 21,
                names.flatMap { lines(of: $0) },
                width - (is128 ? 17 : 8) * size)
-    shift = fit(is128 ? 14.2 : 18.5,
+    shift = fit(is128 ? 14.2 : 21,
                 keys.filter { $0.width == 1 && $0.isShift }
                   .flatMap { lines(of: $0) },
                 width - (is128 ? 17 : 8) * size)
-    graph = fit(is128 ? 14.2 : 17, ["GRAPH"],
+    graph = fit(is128 ? 14.2 : 21, ["GRAPH"],
                 width - (is128 ? 13 : 8) * size)
-    extend = fit(17, is128 ? ["EXTEND"] : ["EXTEND MODE"],
+    extend = fit(is128 ? 17 : 21, is128 ? ["EXTEND"] : ["EXTEND MODE"],
                  unit * (is128 ? 1.6 : 1.8) - 31 * size)
+    if !is128 {
+      /* The same on all the narrow keys; where there is room, in landscape,
+         also the same as on the wide ones */
+      name = min(name, shift, graph)
+      shift = name
+      graph = name
+    }
   }
 
   // MARK: Texts

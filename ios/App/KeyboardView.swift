@@ -435,7 +435,9 @@ final class KeyboardUIView: UIView {
     let margin: CGFloat = (look.italic ? 16 : 8) * scale
     for place in places {
       let key = place.key, width = place.body.width
-      if key.main.count > 1 {
+      if KeyboardUIView.wide.contains(key.main) {
+        continue
+      } else if key.main.count > 1 {
         for word in key.main.split(separator: " ") {
           words.append((String(word), width - margin))
         }
@@ -649,9 +651,11 @@ final class KeyboardUIView: UIView {
                                   y: middle.y - height / 2,
                                   width: width, height: height))
     } else if key.main.count > 1 {
-      let lines = key.main.split(separator: " ").map(String.init)
-      let size = ["ENTER", "BREAK", "DELETE"].contains(key.main)
-        ? sizes.enter : sizes.word
+      let wide = KeyboardUIView.wide.contains(key.main)
+      let size = wide ? sizes.enter : sizes.word
+      /* EXTEND MODE has no room for it in one line */
+      let lines = wide && key.main != "EXTEND MODE" ? [key.main]
+        : key.main.split(separator: " ").map(String.init)
       for (index, text) in lines.enumerated() {
         let line = CGFloat(index) - CGFloat(lines.count - 1) / 2
         put(text, middle.x, middle.y + line * size * 1.15, size)
@@ -670,6 +674,11 @@ final class KeyboardUIView: UIView {
     write(text, in: CGRect(x: x, y: y, width: 0, height: 0), size: size,
           color: .white, align: align)
   }
+
+  /* The names on the wide keys of the later machines, larger than those on
+     the others */
+  private static let wide: Set<String> =
+    ["ENTER", "BREAK", "DELETE", "EXTEND MODE", "CAPS SHIFT"]
 
   /* These have keys of their own on the later machines */
   private static let moved: Set<String> = ["O", "P", "N", "M"]

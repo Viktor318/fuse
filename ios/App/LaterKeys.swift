@@ -19,7 +19,7 @@
 import UIKit
 
 /* A colour that can be made lighter or translucent */
-private struct Tone {
+struct Tone {
   var red, green, blue: CGFloat
   var alpha: CGFloat = 1
 
@@ -48,7 +48,7 @@ private struct Tone {
 }
 
 /* A gradient: the place of each colour, from 0 to 1 */
-private typealias Tones = [(place: CGFloat, tone: Tone)]
+typealias Tones = [(place: CGFloat, tone: Tone)]
 
 /* The colours of a keyboard. base: the plate of the 128K, the sides of the
    +2 and +3 keys; top: where the finger goes, from the top to the bottom on
@@ -80,6 +80,28 @@ private struct Look {
                         (1, Tone(0x9aa1ab, 0.8))])
     }
   }
+}
+
+/* Fills the path with a gradient, or, with line, only its outline of that
+   width */
+func paint(_ path: UIBezierPath, _ tones: Tones, _ start: CGPoint,
+           _ end: CGPoint, line: CGFloat? = nil) {
+  guard let context = UIGraphicsGetCurrentContext(),
+        let gradient = CGGradient(
+          colorsSpace: CGColorSpaceCreateDeviceRGB(),
+          colors: tones.map { $0.tone.color.cgColor } as CFArray,
+          locations: tones.map { $0.place }) else { return }
+  context.saveGState()
+  context.addPath(path.cgPath)
+  if let line = line {
+    context.setLineWidth(line)
+    context.replacePathWithStrokedPath()
+  }
+  context.clip()
+  context.drawLinearGradient(
+    gradient, start: start, end: end,
+    options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+  context.restoreGState()
 }
 
 final class LaterKeys {
@@ -221,32 +243,6 @@ final class LaterKeys {
   private func edge(_ tone: Tone) -> Tone {
     guard let over = over else { return tone }
     return tone.lighter(0.3).times(0.3 + over * 0.4)
-  }
-
-  private func gradient(_ tones: Tones, _ start: CGPoint, _ end: CGPoint,
-                        in context: CGContext) {
-    guard let gradient = CGGradient(
-            colorsSpace: CGColorSpaceCreateDeviceRGB(),
-            colors: tones.map { $0.tone.color.cgColor } as CFArray,
-            locations: tones.map { $0.place }) else { return }
-    context.drawLinearGradient(
-      gradient, start: start, end: end,
-      options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-  }
-
-  /* line: only the outline, that wide */
-  private func paint(_ path: UIBezierPath, _ tones: Tones, _ start: CGPoint,
-                     _ end: CGPoint, line: CGFloat? = nil) {
-    guard let context = UIGraphicsGetCurrentContext() else { return }
-    context.saveGState()
-    context.addPath(path.cgPath)
-    if let line = line {
-      context.setLineWidth(line)
-      context.replacePathWithStrokedPath()
-    }
-    context.clip()
-    gradient(tones, start, end, in: context)
-    context.restoreGState()
   }
 
   private func plate(_ path: UIBezierPath) {

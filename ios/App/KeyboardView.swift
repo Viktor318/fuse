@@ -500,14 +500,16 @@ final class KeyboardUIView: UIView {
 
   /* The colours of the names above the numbers */
   static let inks: [String: UIColor] = [
-    "BLUE": UIColor(rgb: 0x5b6cf0), "RED": UIColor(rgb: 0xff3b36),
-    "MAGENTA": UIColor(rgb: 0xe052d2), "GREEN": UIColor(rgb: 0x35c94a),
+    "BLUE": UIColor(rgb: 0x3d8bff), "RED": red,
+    "MAGENTA": UIColor(rgb: 0xe052d2), "GREEN": green,
     "CYAN": UIColor(rgb: 0x3fd8e0), "YELLOW": UIColor(rgb: 0xf6ec2e),
     "WHITE": .white, "BLACK": .black,
   ]
 
-  private let red = UIColor(rgb: 0xff574b)
-  private let green = UIColor(rgb: 0x62c93f)
+  private static let red = UIColor(rgb: 0xff3b36)
+  private static let green = UIColor(rgb: 0x66db35)
+  private var red: UIColor { KeyboardUIView.red }
+  private var green: UIColor { KeyboardUIView.green }
 
   override func draw(_ rect: CGRect) {
     let touchedNow = Set(touched.values.map { $0.index })
@@ -534,7 +536,7 @@ final class KeyboardUIView: UIView {
   private func drawOld(_ key: Key, _ body: CGRect, down: Bool) {
     let scale = sizes.scale
     let height = KeyboardUIView.lineHeight * scale
-    drawBody(UIBezierPath(roundedRect: body, cornerRadius: 5), down: down)
+    drawBody(body, down: down)
 
     let line = CGRect(x: body.minX + 2 * scale, y: body.minY - height,
                       width: body.width - 4 * scale, height: height)
@@ -567,15 +569,32 @@ final class KeyboardUIView: UIView {
     }
   }
 
-  private func drawBody(_ shape: UIBezierPath, down: Bool) {
+  /* A rubber key in its hole: light at the top, dark at the bottom */
+  private func drawBody(_ body: CGRect, down: Bool) {
+    let scale = sizes.scale
     /* A pressed key is to be seen also when they are faint */
     let strength = CGFloat(over ?? 1)
-    UIColor(rgb: down ? 0x86a5ae : 0x48666e)
-      .withAlphaComponent(down ? max(strength, 0.7) : strength).setFill()
-    shape.fill()
-    UIColor(rgb: over == nil ? 0x5d7d86 : 0x9dbbc4)
-      .withAlphaComponent(over == nil ? 1 : 0.3 + strength * 0.4).setStroke()
-    shape.stroke()
+    let hole = UIBezierPath(
+      roundedRect: body.insetBy(dx: -1.5 * scale, dy: -1.5 * scale),
+      cornerRadius: 8 * scale)
+    Tone(0x040606).times(strength).color.setFill()
+    hole.fill()
+
+    let key = body.insetBy(dx: 1.5 * scale, dy: 1.5 * scale)
+    let shape = UIBezierPath(roundedRect: key, cornerRadius: 6 * scale)
+    let top = CGPoint(x: key.minX, y: key.minY)
+    let bottom = CGPoint(x: key.minX, y: key.maxY)
+    let tones: Tones = [(0, Tone(0x38616d)), (0.1, Tone(0x2b505b)),
+                        (0.5, Tone(0x264852)), (0.88, Tone(0x22424b)),
+                        (1, Tone(0x162d34))]
+    paint(shape, tones.map { tone in
+      (tone.place, (down ? tone.tone.lighter(0.4) : tone.tone)
+         .times(down ? max(strength, 0.7) : strength))
+    }, top, bottom)
+    let edge = over == nil ? 1 : 0.3 + strength * 0.4
+    paint(shape, [(0, Tone(0x7fa3ad, 0.9 * edge)),
+                  (0.35, Tone(0x5d7d86, 0.55 * edge)),
+                  (1, Tone(0x5d7d86, 0.3 * edge))], top, bottom, line: 1)
   }
 
   /* The arrows above 5 to 8, in outline as on the 48K; those of the font are
@@ -637,9 +656,15 @@ final class KeyboardUIView: UIView {
 
   /* ENTER and SPACE; CAPS SHIFT and SYMBOL SHIFT in two lines */
   private func drawName(_ key: Key, in inner: CGRect) {
+    if key.code == SpectrumKey.space {
+      write(key.keyword, in: line(0.3, of: inner), size: sizes.word * 0.85,
+            color: .white)
+      write(key.main, in: line(0.66, of: inner), size: sizes.space,
+            color: .white)
+      return
+    }
     let lines = key.main.split(separator: " ").map(String.init)
-    let size = key.code == SpectrumKey.space ? sizes.space
-      : key.code == SpectrumKey.enter ? sizes.enter : sizes.word
+    let size = key.code == SpectrumKey.enter ? sizes.enter : sizes.word
     for (index, text) in lines.enumerated() {
       let place = CGFloat(index) - CGFloat(lines.count - 1) / 2
       write(text, in: line(0.5, of: inner).offsetBy(dx: 0,
@@ -653,9 +678,29 @@ final class KeyboardUIView: UIView {
     write(key.main, in: line(0.5, of: inner), size: sizes.letter,
           color: .white, align: .left)
 
+    if key.main == "0" {
+      let x = inner.minX + width(of: key.main, size: sizes.letter) / 2
+      let high = sizes.letter * 0.3, y = inner.midY
+      let path = UIBezierPath()
+      path.move(to: CGPoint(x: x - high * 0.52, y: y + high))
+      path.addLine(to: CGPoint(x: x + high * 0.52, y: y - high))
+      UIColor(white: 1, alpha: letters).setStroke()
+      path.lineWidth = sizes.letter * 0.075
+      path.stroke()
+    }
+
     let half = (inner.height * 0.18).rounded()
     drawGraphic(key, x: inner.maxX - 2 * half - 1,
                 y: inner.minY + 4 * sizes.scale, half: half)
+    if key.symbol == "_" {
+      /* Longer than that of the font, as on the machine */
+      let wide = inner.width * 0.36, high = 3 * sizes.scale
+      red.withAlphaComponent(letters).setFill()
+      UIRectFill(CGRect(x: inner.maxX - wide - 2 * sizes.scale,
+                        y: inner.minY + inner.height * 0.71 - high / 2,
+                        width: wide, height: high))
+      return
+    }
     write(key.symbol, in: line(0.71, of: inner), size: sizes.sign,
           color: red, align: .right)
   }

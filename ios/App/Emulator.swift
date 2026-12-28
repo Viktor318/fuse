@@ -37,6 +37,15 @@ final class Emulator: NSObject, ObservableObject {
   @Published var paused = false
   @Published var message: Message?
   @Published var unsaved = false
+  @Published private(set) var recent = RecentFiles.load()
+  /* The question before a BASIC program is loaded, and the program that
+     waits to be saved */
+  @Published var basicQuestion: String?
+  @Published var basicText: BasicText?
+  /* The name of the BASIC program loaded last */
+  private(set) var basicName: String?
+  private var basicFile = ""
+  private var basicLoading = false
   @AppStorage("machine") private var savedMachine = "48"
   @AppStorage("joystick") private var savedJoystick = 2
 
@@ -120,7 +129,7 @@ final class Emulator: NSObject, ObservableObject {
     if let index = arguments.firstIndex(of: "--open"),
        index + 1 < arguments.count {
       DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-        fuse_ios_open(arguments[index + 1])
+        self.open(URL(fileURLWithPath: arguments[index + 1]))
       }
     }
   }
@@ -299,7 +308,17 @@ final class Emulator: NSObject, ObservableObject {
       message = Message(
         title: T("Error"),
         text: String(format: T("The emulator couldn't start: %@"), text))
+    case FUSE_IOS_EVENT_INFO:
+      /* How many lines were loaded */
+      guard basicLoading else { break }
+      basicLoading = false
+      message = Message(title: "Fuse", text: text)
+    case FUSE_IOS_EVENT_BASIC_QUESTION:
+      basicQuestion = text
+    case FUSE_IOS_EVENT_BASIC_SAVED:
+      basicSaved(text)
     case FUSE_IOS_EVENT_WARNING, FUSE_IOS_EVENT_ERROR:
+      basicLoading = false
       message = Message(title: event == FUSE_IOS_EVENT_ERROR ?
                           T("Error") : "Fuse", text: text)
     case FUSE_IOS_EVENT_UNSAVED:
@@ -324,36 +343,42 @@ final class Emulator: NSObject, ObservableObject {
     FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
   }
 
-  /* The engine opens the file later and on another thread, when the right
-     to read a file of another application may be gone: it gets a copy */
-  func open(_ url: URL) {
+  /* A folder in that of the application, made when it is needed first */
+  private static func folder(_ name: String) -> URL {
+    let folder = documents.appendingPathComponent(name, isDirectory: true)
+    try? FileManager.default.createDirectory(
+      at: folder, withIntermediateDirectories: true)
+    return folder
+  }
+  static var snapshots: URL { folder("Snapshots") }
+  static var basic: URL { folder("BASIC") }
+
+  static func pathInDocuments(_ url: URL) -> String? {
+    let path = url.standardizedFileURL.path
+    let documents = Emulator.documents.standardizedFileURL.path + "/"
+    guard path.hasPrefix(documents) else { return nil }
+    return String(path.dropFirst(documents.count))
+  }
+
+  func open(_ url: URL, basic: Bool = false) {
     /* What was opened is to be seen */
     if paused { togglePause() }
     let access = url.startAccessingSecurityScopedResource()
     defer { if access { url.stopAccessingSecurityScopedResource() } }
 
-    let manager = FileManager.default
-    let documents = Emulator.documents.standardizedFileURL.path + "/"
-    if url.standardizedFileURL.path.hasPrefix(documents) {
-      fuse_ios_open(url.path)
-      return
-    }
+    let basic = basic || BasicText.isText(url)
     do {
-      let folder = manager.temporaryDirectory
-        .appendingPathComponent(UUID().uuidString)
-      try manager.createDirectory(at: folder,
-                                  withIntermediateDirectories: true)
-      let copy = folder.appendingPathComponent(url.lastPathComponent)
-      var failure: Error?
-      var coordination: NSError?
-      /* Also downloads it if it is only in the cloud */
-      NSFileCoordinator().coordinate(readingItemAt: url,
-                                     error: &coordination) { source in
-        do { try manager.copyItem(at: source, to: copy) }
-        catch { failure = error }
+      let path = try local(url).path
+      remember(RecentFile(url, basic: basic))
+      if basic {
+        basicName = url.deletingPathExtension().lastPathComponent
+        basicFile = path
+        basicLoading = true
+        fuse_ios_load_basic(path, 0)
+      } else {
+        basicName = nil
+        fuse_ios_open(path)
       }
-      if let error = failure ?? coordination { throw error }
-      fuse_ios_open(copy.path)
     } catch {
       message = Message(
         title: T("Error"),
@@ -362,12 +387,88 @@ final class Emulator: NSObject, ObservableObject {
     }
   }
 
+  /* The engine opens the file later and on another thread, when the right
+     to read a file of another application may be gone: it gets a copy */
+  private func local(_ url: URL) throws -> URL {
+    if Emulator.pathInDocuments(url) != nil { return url }
+
+    let manager = FileManager.default
+    let folder = manager.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString)
+    try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+    let copy = folder.appendingPathComponent(url.lastPathComponent)
+    var failure: Error?
+    var coordination: NSError?
+    /* Also downloads it if it is only in the cloud */
+    NSFileCoordinator().coordinate(readingItemAt: url,
+                                   error: &coordination) { source in
+      do { try manager.copyItem(at: source, to: copy) }
+      catch { failure = error }
+    }
+    if let error = failure ?? coordination { throw error }
+    return copy
+  }
+
+  // MARK: Recent files
+
+  private func remember(_ file: RecentFile?) {
+    guard let file = file else { return }
+    recent = Array(([file] + recent.filter { $0.id != file.id })
+                     .prefix(RecentFiles.most))
+    RecentFiles.save(recent)
+  }
+
+  func open(_ file: RecentFile) {
+    if let url = file.url {
+      open(url, basic: file.basic)
+      return
+    }
+    recent.removeAll { $0.id == file.id }
+    RecentFiles.save(recent)
+    message = Message(
+      title: T("Error"),
+      text: String(format: T("The file is no longer there: %@"), file.name))
+  }
+
+  func forgetRecent() {
+    recent = []
+    RecentFiles.save(recent)
+  }
+
+  // MARK: BASIC programs as text
+
+  /* After the question whether the machine may be reset */
+  func answerBasic(reset: Bool) {
+    if reset {
+      fuse_ios_load_basic(basicFile, 1)
+    } else {
+      basicLoading = false
+    }
+  }
+
+  /* The engine writes it to a file of its own; where it goes from there is
+     asked when it is ready */
+  func saveBasic() {
+    fuse_ios_save_basic(FileManager.default.temporaryDirectory
+                          .appendingPathComponent("fuse-program.bas").path)
+  }
+
+  private func basicSaved(_ path: String) {
+    let file = URL(fileURLWithPath: path)
+    if let data = try? Data(contentsOf: file) {
+      basicText = BasicText(data: data)
+    }
+    try? FileManager.default.removeItem(at: file)
+  }
+
+  // MARK: Snapshots
+
   func saveSnapshot(quietly: Bool = false) {
     let format = DateFormatter()
     format.locale = Locale(identifier: "en_US_POSIX")
     format.dateFormat = "yyyy-MM-dd HH.mm.ss"
     let name = "Fuse \(format.string(from: Date())).szx"
-    fuse_ios_save_snapshot(Emulator.documents.appendingPathComponent(name).path)
+    fuse_ios_save_snapshot(Emulator.snapshots.appendingPathComponent(name).path)
     if quietly { return }
     message = Message(title: "Fuse",
                       text: String(format: T("Snapshot saved: %@"), name))

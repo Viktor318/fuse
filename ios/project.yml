@@ -11,8 +11,8 @@ configFiles:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.16"
-    CURRENT_PROJECT_VERSION: "16"
+    MARKETING_VERSION: "0.17"
+    CURRENT_PROJECT_VERSION: "17"
 targets:
   Fuse:
     type: application
@@ -61,6 +61,11 @@ targets:
               public.filename-extension:
                 [tap, tzx, pzx, csw, z80, sna, szx, sp, dsk, trd, scl, fdi,
                  udi, mgt, img, opd, opu, d80, d40, rzx, dck, mdr, scr]
+          - UTTypeIdentifier: hu.viktor318.fuse.basic-text
+            UTTypeDescription: BASIC
+            UTTypeConformsTo: [public.plain-text]
+            UTTypeTagSpecification:
+              public.filename-extension: [bas]
         CFBundleDocumentTypes:
           - CFBundleTypeName: ZX Spectrum
             CFBundleTypeRole: Viewer

@@ -38,6 +38,7 @@
 #include "ui/uijoystick.c"
 
 #include "fuse_ios.h"
+#include "fuse_ios_internal.h"
 
 static const uint32_t colours[16] = {
   0xff000000, 0xff0000c0, 0xffc00000, 0xffc000c0,
@@ -200,7 +201,7 @@ ui_confirm_joystick( libspectrum_joystick libspectrum_type, int inputs )
   return UI_CONFIRM_JOYSTICK_JOYSTICK_1;
 }
 
-int ui_query_message( const char *message ) { return 1; }
+int ui_query_message( const char *message ) { return fuse_ios_query( message ); }
 char *ui_get_open_filename( const char *title ) { return NULL; }
 char *ui_get_save_filename( const char *title ) { return NULL; }
 int ui_get_rollback_point( GSList *points ) { return -1; }

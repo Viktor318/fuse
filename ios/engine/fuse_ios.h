@@ -53,6 +53,12 @@ void fuse_ios_release_all( void );
 
 void fuse_ios_open( const char *path );
 void fuse_ios_save_snapshot( const char *path );
+/* A BASIC program from text, see basic_text.h. If the machine has to be
+   reset first, the program isn't loaded and FUSE_IOS_EVENT_BASIC_QUESTION
+   comes; to go on, call it again with reset set. */
+void fuse_ios_load_basic( const char *path, int reset );
+/* FUSE_IOS_EVENT_BASIC_SAVED comes when the file is there */
+void fuse_ios_save_basic( const char *path );
 /* Saves the machine, the tape and its position, to go on with them at the
    next start */
 void fuse_ios_save_session( void );
@@ -98,6 +104,8 @@ typedef enum fuse_ios_event {
   FUSE_IOS_EVENT_ERROR,
   FUSE_IOS_EVENT_MACHINE,	/* the machine changed; text: its id */
   FUSE_IOS_EVENT_RESUMED,	/* the saved session is running */
+  FUSE_IOS_EVENT_BASIC_QUESTION,	/* text: the question */
+  FUSE_IOS_EVENT_BASIC_SAVED,	/* text: the file */
   FUSE_IOS_EVENT_UNSAVED	/* opening a file would drop a changed tape or
 				   disk; answer with fuse_ios_answer_unsaved */
 } fuse_ios_event;

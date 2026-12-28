@@ -30,6 +30,8 @@ struct ContentView: View {
   @AppStorage("keyOpacity") private var strength = 0.4
   @AppStorage("fullScreen") private var fullScreen = false
   @State private var opening = false
+  /* The file to open is a BASIC program as text */
+  @State private var openingBasic = false
   @State private var about = false
   @State private var snapshots = false
   @State private var browse = false
@@ -58,7 +60,7 @@ struct ContentView: View {
       }
       .sheet(isPresented: $snapshots, onDismiss: {
         /* One window can only come after the other has gone */
-        if browse { opening = true }
+        if browse { browseFiles() }
         browse = false
       }) {
         SnapshotsView(browse: $browse).environmentObject(emulator)
@@ -116,6 +118,14 @@ struct ContentView: View {
       if ProcessInfo.processInfo.arguments.contains("--menu") {
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { menu = .more }
       }
+      if ProcessInfo.processInfo.arguments.contains("--files") {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { menu = .files }
+      }
+      if ProcessInfo.processInfo.arguments.contains("--save-basic") {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+          emulator.saveBasic()
+        }
+      }
       if ProcessInfo.processInfo.arguments.contains("--machines") {
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
           menu = .machines
@@ -136,15 +146,19 @@ struct ContentView: View {
     .background(Color.black)
     .preferredColorScheme(.dark)
     .persistentSystemOverlays(.hidden)
-    .fileImporter(isPresented: $opening, allowedContentTypes: [.data]) {
+    .fileImporter(isPresented: $opening,
+                  allowedContentTypes: openingBasic ? BasicText.loadable
+                                                    : [.data]) {
       switch $0 {
       case .success(let url):
-        emulator.open(url)
+        emulator.open(url, basic: openingBasic)
       case .failure(let error):
         emulator.message = Message(title: T("Error"),
                                    text: error.localizedDescription)
       }
     }
+    .fileDialogDefaultDirectory(openingBasic ? Emulator.basic : nil)
+    .background(basicWindows)
     .alert(item: $emulator.message) {
       Alert(title: Text($0.title), message: Text($0.text),
             dismissButton: .default(Text(T("OK"))))
@@ -162,6 +176,38 @@ struct ContentView: View {
         Text(T("The changes of the tape or disk in the machine will be lost."))
       }
     )
+  }
+
+  private func browseFiles(basic: Bool = false) {
+    openingBasic = basic
+    opening = true
+  }
+
+  /* Where to save the BASIC program, and the question before one is loaded */
+  private var basicWindows: some View {
+    Color.clear
+      .fileExporter(isPresented: Binding(
+                      get: { emulator.basicText != nil },
+                      set: { if !$0 { emulator.basicText = nil } }),
+                    document: emulator.basicText, contentType: .basicText,
+                    defaultFilename: emulator.basicName ?? "program") {
+        if case .failure(let error) = $0 {
+          emulator.message = Message(title: T("Error"),
+                                     text: error.localizedDescription)
+        }
+      }
+      .fileDialogDefaultDirectory(emulator.basicText == nil ? nil
+                                                            : Emulator.basic)
+      .alert(T("Load BASIC text"), isPresented: Binding(
+               get: { emulator.basicQuestion != nil },
+               set: { if !$0 { emulator.basicQuestion = nil } })) {
+        Button(T("Continue")) { emulator.answerBasic(reset: true) }
+        Button(T("Cancel"), role: .cancel) {
+          emulator.answerBasic(reset: false)
+        }
+      } message: {
+        Text(emulator.basicQuestion ?? "")
+      }
   }
 
   /* The picture and what is on it */
@@ -271,7 +317,7 @@ struct ContentView: View {
 
   private func bar(landscape: Bool) -> some View {
     HStack(spacing: 6) {
-      Button { opening = true } label: {
+      Button { menu = .files } label: {
         Label { Text(T("Open")) } icon: {
           Image(systemName: "folder").font(.system(size: 25))
         }
@@ -318,7 +364,7 @@ struct ContentView: View {
   // MARK: Menus
 
   /* The menus of the system have small letters that can't be changed */
-  private enum OpenMenu { case more, machines }
+  private enum OpenMenu { case files, more, machines }
 
   private var menuGround: AnyShapeStyle {
     clearMenus ? AnyShapeStyle(.thinMaterial)
@@ -326,8 +372,9 @@ struct ContentView: View {
   }
 
   private func opened(_ which: OpenMenu, in window: CGSize) -> some View {
-    let width = min(window.width - 16, which == .more ? 310 : 280)
-    let left = which == .more ? window.width - width - 12 : machineLeft - 16
+    let width = min(window.width - 16, which == .machines ? 280 : 330)
+    let left = which == .more ? window.width - width - 12 :
+               which == .files ? 12 : machineLeft - 16
     return ZStack(alignment: .topLeading) {
       /* A tap elsewhere closes it */
       Color.black.opacity(clearMenus ? 0.01 : 0.15)
@@ -354,6 +401,34 @@ struct ContentView: View {
 
   @ViewBuilder private func rows(of which: OpenMenu) -> some View {
     switch which {
+    case .files:
+      VStack(spacing: 0) {
+        MenuRow(T("Open a file"), icon: "folder") {
+          menu = nil
+          browseFiles()
+        }
+        if !emulator.recent.isEmpty {
+          MenuLine()
+          Text(T("Recent files"))
+            .font(.subheadline.weight(.semibold))
+            .foregroundColor(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+          ForEach(emulator.recent) { file in
+            MenuRow(file.name, icon: "doc.text") {
+              menu = nil
+              emulator.open(file)
+            }
+          }
+          MenuLine()
+          MenuRow(T("Clear the list"), icon: "trash") {
+            menu = nil
+            emulator.forgetRecent()
+          }
+        }
+      }
+      .padding(.vertical, 6)
     case .machines:
       VStack(spacing: 0) {
         ForEach(emulator.machines) { machine in
@@ -370,6 +445,8 @@ struct ContentView: View {
         menu = nil
         action()
       }, save: { emulator.saveSnapshot() }, load: { snapshots = true },
+         loadBasic: { browseFiles(basic: true) },
+         saveBasic: { emulator.saveBasic() },
          settings: { settings = true }, about: { about = true })
     }
   }
@@ -377,7 +454,7 @@ struct ContentView: View {
 
 private struct MoreRows: View {
   let choose: (@escaping () -> Void) -> Void
-  let save, load, settings, about: () -> Void
+  let save, load, loadBasic, saveBasic, settings, about: () -> Void
   @State var tape = false
 
   var body: some View {
@@ -386,6 +463,14 @@ private struct MoreRows: View {
       MenuRow(T("Load snapshot"), icon: "clock.arrow.circlepath") {
         choose(load)
       }
+      MenuLine()
+      MenuRow(T("Load BASIC text"), icon: "square.and.arrow.down") {
+        choose(loadBasic)
+      }
+      MenuRow(T("Save BASIC as text"), icon: "square.and.arrow.up") {
+        choose(saveBasic)
+      }
+      MenuLine()
       MenuRow(T("Tape"), icon: "recordingtape",
               end: tape ? "chevron.down" : "chevron.right") { tape.toggle() }
       if tape {
@@ -396,17 +481,19 @@ private struct MoreRows: View {
           choose { fuse_ios_tape_rewind() }
         }
       }
-      line
+      MenuLine()
       MenuRow(T("Reset")) { choose { fuse_ios_reset(0) } }
       MenuRow(T("Hard reset")) { choose { fuse_ios_reset(1) } }
-      line
+      MenuLine()
       MenuRow(T("Settings…"), icon: "gearshape") { choose(settings) }
       MenuRow(T("About"), icon: "info.circle") { choose(about) }
     }
     .padding(.vertical, 6)
   }
+}
 
-  private var line: some View {
+private struct MenuLine: View {
+  var body: some View {
     Divider().padding(.horizontal, 16).padding(.vertical, 4)
   }
 }
@@ -435,6 +522,8 @@ private struct MenuRow: View {
         }
         .frame(width: 26)
         Text(text)
+          .lineLimit(1)
+          .truncationMode(.middle)
           .padding(.leading, inner ? 20 : 0)
         Spacer(minLength: 0)
         if let end = end { Image(systemName: end).font(.footnote.bold()) }

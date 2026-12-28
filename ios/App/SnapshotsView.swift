@@ -87,13 +87,15 @@ private struct SnapshotFile: Identifiable {
   var id: String { url.path }
   var name: String { url.deletingPathExtension().lastPathComponent }
 
-  /* Those in the folder of the application, the newest first */
+  /* The newest first; the older versions saved them in the folder of the
+     application itself */
   static func saved() -> [SnapshotFile] {
     let kinds: Set<String> = ["szx", "z80", "sna", "sp"]
-    let urls = (try? FileManager.default.contentsOfDirectory(
-      at: Emulator.documents,
-      includingPropertiesForKeys: [.contentModificationDateKey],
-      options: .skipsHiddenFiles)) ?? []
+    let urls = [Emulator.snapshots, Emulator.documents].flatMap { folder in
+      (try? FileManager.default.contentsOfDirectory(
+        at: folder, includingPropertiesForKeys: [.contentModificationDateKey],
+        options: .skipsHiddenFiles)) ?? []
+    }
     return urls
       .filter { kinds.contains($0.pathExtension.lowercased()) }
       .map { url in

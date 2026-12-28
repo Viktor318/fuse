@@ -30,6 +30,7 @@
 #include "fuse-host-input.h"
 #include "fuse-host-media.h"
 #include "fuse-host-settings.h"
+#include "basic_text.h"
 #include "compat.h"
 #include "fuse.h"
 #include "fuse-engine.h"
@@ -45,7 +46,8 @@
 
 typedef enum command_type {
   COMMAND_KEY, COMMAND_SPECTRUM_KEY, COMMAND_JOYSTICK, COMMAND_RELEASE_ALL,
-  COMMAND_OPEN, COMMAND_SAVE_SNAPSHOT, COMMAND_SELECT_MACHINE, COMMAND_RESET,
+  COMMAND_OPEN, COMMAND_SAVE_SNAPSHOT, COMMAND_LOAD_BASIC, COMMAND_SAVE_BASIC,
+  COMMAND_SELECT_MACHINE, COMMAND_RESET,
   COMMAND_PAUSE, COMMAND_SAVE_SESSION, COMMAND_TAPE_TOGGLE, COMMAND_TAPE_REWIND,
   COMMAND_JOYSTICK_TYPE, COMMAND_OPTION, COMMAND_ANSWER_UNSAVED, COMMAND_STOP
 } command_type;
@@ -155,6 +157,10 @@ void fuse_ios_release_all( void ) { post( COMMAND_RELEASE_ALL, 0, 0, NULL ); }
 void fuse_ios_open( const char *path ) { post( COMMAND_OPEN, 0, 0, path ); }
 void fuse_ios_save_snapshot( const char *path )
   { post( COMMAND_SAVE_SNAPSHOT, 0, 0, path ); }
+void fuse_ios_load_basic( const char *path, int reset )
+  { post( COMMAND_LOAD_BASIC, !!reset, 0, path ); }
+void fuse_ios_save_basic( const char *path )
+  { post( COMMAND_SAVE_BASIC, 0, 0, path ); }
 void fuse_ios_save_session( void )
   { post( COMMAND_SAVE_SESSION, 0, 0, NULL ); }
 void fuse_ios_select_machine( const char *id )
@@ -416,6 +422,41 @@ save_session( void )
   fuse_emulation_unpause();
 }
 
+/* The engine asks one question while it loads BASIC, and waits for the
+   answer. Here the answer is no the first time, and the application asks. */
+static int basic_ask;
+
+int
+fuse_ios_query( const char *message )
+{
+  if( !basic_ask ) return 1;
+  post_event( FUSE_IOS_EVENT_BASIC_QUESTION, message );
+  return 0;
+}
+
+static void
+load_basic( const char *path, int reset )
+{
+  if( question.question != FUSE_OPEN_NO_QUESTION ) return;
+
+  fuse_engine_begin_operation();
+  basic_ask = !reset;
+  basic_text_load( path );
+  basic_ask = 0;
+  fuse_engine_end_operation();
+}
+
+static void
+save_basic( const char *path )
+{
+  int error;
+
+  fuse_engine_begin_operation();
+  error = basic_text_save( path );
+  fuse_engine_end_operation();
+  if( !error ) post_event( FUSE_IOS_EVENT_BASIC_SAVED, path );
+}
+
 /* A key release waits until the Spectrum had time to see the press */
 static int
 release_too_early( const command *next )
@@ -468,6 +509,8 @@ run_command( const command *next, int *paused )
     break;
   case COMMAND_SAVE_SNAPSHOT:
     fuse_host_save_snapshot_file( next->text ); break;
+  case COMMAND_LOAD_BASIC: load_basic( next->text, next->value ); break;
+  case COMMAND_SAVE_BASIC: save_basic( next->text ); break;
   case COMMAND_SELECT_MACHINE:
     fuse_host_select_machine( next->text );
     check_machine();

@@ -23,4 +23,7 @@
 /* i18n.c: the language when it isn't set in the settings */
 extern int fuse_ios_hungarian;
 
+/* A question of the engine; returns whether the answer is yes */
+int fuse_ios_query( const char *message );
+
 #endif			/* #ifndef FUSE_IOS_INTERNAL_H */

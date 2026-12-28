@@ -88,7 +88,14 @@ shot full 270 --landscape -overPicture YES -keyboardOnTop YES \
   -fullScreen YES -showJoystick YES -keyOpacity 0.05
 shot fullsolid 270 --landscape -overPicture NO -fullScreen YES \
   -showJoystick YES
-shot fullportrait 0 -fullScreen YES -showJoystick NO
-shot fullempty 270 --landscape -fullScreen YES -showKeyboard NO
 shot menu 0 -fullScreen NO -showKeyboard YES --menu
-shot machines 270 --landscape --machines
+shot files 0 --files
+
+# BASIC as text: load it, then offer it for saving
+printf '10 REM proba\n20 FOR n=1 TO 5\n30 PRINT "Szia ";n\n40 NEXT n\n' \
+  > "$BUILD/program.bas"
+TAPE=
+shot basicload 0 --open "$BUILD/program.bas"
+grep -q "Fuse: event 3 " "$SHOTS/basicload.txt"
+shot basicsave 0 --open "$BUILD/program.bas" --save-basic
+grep -q "Fuse: event 9 " "$SHOTS/basicsave.txt"

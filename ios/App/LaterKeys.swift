@@ -154,7 +154,8 @@ final class LaterKeys {
          also the same as on the wide ones */
       name = min(name, shift, graph)
       shift = name
-      graph = name
+      /* The top of the slanted H needs more room on the right */
+      graph = min(name, fit(21, ["GRAPH"], width - 13 * size))
     }
   }
 

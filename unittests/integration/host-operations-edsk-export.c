@@ -187,6 +187,160 @@ edsk_check_auto_save( disk_t *disk, int classic )
   assert( !remove( "auto-save.dsk" ) );
 }
 
+struct edsk_fdc_events {
+  upd_fdc *fdc;
+  event_t events[8];
+  int count;
+};
+
+static void
+edsk_collect_fdc_events( gpointer item, gpointer user_data )
+{
+  const event_t *event = item;
+  struct edsk_fdc_events *pending = user_data;
+  if( event->type == event_type_null || event->user_data != pending->fdc ) return;
+  assert( pending->count < 8 );
+  pending->events[pending->count++] = *event;
+}
+
+static void
+edsk_check_sector( const disk_t *disk, int value, int bad_crc, int diagnostic,
+                   int wanted, int request_code )
+{
+  fdd_t drive = { 0 };
+  upd_fdc *fdc = upd_fdc_alloc_fdc( UPD765A, UPD_CLOCK_4MHZ );
+  struct edsk_fdc_events pending;
+  libspectrum_byte command[9] = { 0x46, 0, 0, 0, 1, 8, 1, 0x50, 0xff };
+  libspectrum_byte result[7];
+  int i, j, id = -1, start, found, mfm, bpt, length;
+
+  drive.disk = *disk; /* borrowed: reads cannot free or modify observations */
+  DISK_SET_TRACK_IDX( ( &drive.disk ), 0 );
+  for( i = 3; i + 7 < drive.disk.c_bpt; i++ )
+    if( drive.disk.track[i] == 0xfe &&
+        ( bitmap_test( drive.disk.clocks, i ) || bitmap_test( drive.disk.clocks, i - 1 ) ) &&
+        ( wanted < 0 ? drive.disk.track[i + 4] >= 8 :
+                       drive.disk.track[i + 3] == wanted ) ) { id = i; break; }
+  assert( id >= 0 );
+  mfm = !bitmap_test( drive.disk.fm, id );
+  bpt = mfm ? 6250 : 3125;
+  assert( drive.disk.c_bpt == bpt );
+  drive.ready = drive.selected = drive.loaded = drive.motoron = drive.loadhead = 1;
+  fdc->drive[0] = fdc->current_drive = &drive; fdc->head_load = 1;
+  fdc->speedlock = -1;
+  drive.disk.i = id - ( mfm ? 3 : 0 );
+  command[0] = diagnostic == 2 ? 0x51 : diagnostic ? 0x42 : 0x46;
+  if( !mfm ) command[0] &= ~0x40;
+  if( diagnostic == 2 ) {
+    command[8] = 1; /* SCAN step, not data length */
+    fdc->del_data = 1; /* Must not inherit a preceding READ DELETED command. */
+  }
+  command[2] = drive.disk.track[id + 1];
+  command[3] = drive.disk.track[id + 2];
+  command[4] = command[6] = drive.disk.track[id + 3];
+  command[5] = request_code < 0 ? drive.disk.track[id + 4] : request_code;
+  length = 128 << ( command[5] > 8 ? 8 : command[5] );
+  for( i = 0; i < 9; i++ ) upd_fdc_write_data( fdc, command[i] );
+  for( j = 0; fdc->read_id && j < 8; j++ ) {
+    pending.fdc = fdc; pending.count = 0;
+    event_foreach( edsk_collect_fdc_events, &pending );
+    found = 0;
+    for( i = 0; i < pending.count; i++ )
+      if( !strcmp( event_name( pending.events[i].type ), "UPD FDC event" ) ) {
+        tstates = pending.events[i].tstates; found = 1; break;
+      }
+    assert( found && !event_do_events() );
+  }
+  assert( fdc->state == UPD_FDC_STATE_EXE && !fdc->read_id && fdc->rlen == length );
+  start = drive.disk.i;
+  pending.fdc = fdc; pending.count = 0;
+  event_foreach( edsk_collect_fdc_events, &pending );
+  found = 0;
+  for( i = 0; i < pending.count; i++ )
+    if( !strcmp( event_name( pending.events[i].type ), "UPD FDC timeout" ) ) {
+      if( length > bpt )
+        assert( pending.events[i].tstates - tstates >
+                ( mfm ? 1 : 2 ) * machine_current->timings.processor_speed );
+      else
+        assert( pending.events[i].tstates - tstates ==
+                4 * machine_current->timings.processor_speed / 10 );
+      found = 1;
+    }
+  assert( found );
+  for( i = 0; i < length; i++ ) {
+    int expected = value >= 0 ? value : value == -2 ?
+      ( i < 128 ? 0x31 : i == 128 ? 0x12 : i == 129 ? 0x34 :
+        i < 135 ? "HELLO"[i - 130] : 0x4e ) :
+      i % bpt == 17 ? 0x19 : i % bpt == 32768 % bpt ? 0x9a : 0x31;
+    assert( fdc->state == UPD_FDC_STATE_EXE );
+    if( diagnostic == 2 ) upd_fdc_write_data( fdc, expected );
+    else assert( upd_fdc_read_data( fdc ) == expected );
+  }
+  assert( fdc->state == UPD_FDC_STATE_RES );
+  assert( drive.disk.i % bpt == ( start + length + 2 ) % bpt );
+  for( i = 0; i < 7; i++ ) result[i] = upd_fdc_read_data( fdc );
+  assert( !!( result[1] & 0x20 ) == bad_crc && !!( result[2] & 0x20 ) == bad_crc );
+  assert( result[6] == command[5] && !( result[2] & 0x40 ) );
+  if( diagnostic == 2 ) assert( ( result[2] & 0x0c ) == 0x08 );
+  pending.count = 0;
+  event_foreach( edsk_collect_fdc_events, &pending );
+  for( i = 0; i < pending.count; i++ )
+    event_remove_type_user_data( pending.events[i].type, fdc );
+  libspectrum_free( fdc );
+}
+
+static void
+edsk_check_controller( const disk_t *disk, int value, int bad_crc, int diagnostic )
+{
+  edsk_check_sector( disk, value, bad_crc, diagnostic, -1, -1 );
+}
+
+static void
+edsk_check_observation_write( disk_t *disk )
+{
+  fdd_t drive = { 0 };
+  libspectrum_byte *output = NULL, value, crc_high, crc_low;
+  size_t length = 0;
+  int mfm, start, id;
+  drive.disk = *disk;
+  memset( disk, 0, sizeof( *disk ) ); /* ownership moves to this drive */
+  drive.ready = drive.selected = drive.loaded = drive.motoron = drive.loadhead = 1;
+  assert( drive.disk.sector_data );
+  mfm = !bitmap_test( drive.disk.fm, 32 );
+  id = mfm ? 65 : 32; start = id + ( mfm ? 45 : 25 );
+  drive.marks = mfm ? 0 : 1;
+  assert( disk_read_sector_data( &drive.disk, start, 32768, &crc_high ) );
+  assert( disk_read_sector_data( &drive.disk, start, 32769, &crc_low ) );
+  drive.disk.wrprot = 1; drive.disk.i = start + 17; drive.data = 0x19;
+  assert( fdd_write_data( &drive ) == FDD_RDONLY && drive.disk.sector_data );
+  drive.disk.wrprot = 0; drive.disk.i = start + 17;
+  assert( fdd_write_data( &drive ) == FDD_OK && drive.disk.sector_data );
+  {
+    int offset;
+    for( offset = 0; offset < 32768; offset++ ) {
+      assert( disk_read_sector_data( &drive.disk, start, offset, &value ) );
+      assert( value == ( offset % drive.disk.c_bpt == 17 ? 0x19 : 0x31 ) );
+    }
+  }
+  assert( disk_read_sector_data( &drive.disk, start, 32768, &value ) && value == crc_high );
+  assert( disk_read_sector_data( &drive.disk, start, 32769, &value ) && value == crc_low );
+  output = edsk_round_trip( &drive.disk, &length );
+  libspectrum_free( output );
+  /* One physical position occurs in both the data and the captured CRC. */
+  drive.disk.i = ( start + 32768 ) % drive.disk.c_bpt; drive.data = 0x9a;
+  assert( fdd_write_data( &drive ) == FDD_OK && drive.disk.sector_data );
+  assert( disk_read_sector_data( &drive.disk, start, 32768, &value ) && value == 0x9a );
+  assert( disk_read_sector_data( &drive.disk, start, 32769, &value ) && value == crc_low );
+  edsk_check_controller( &drive.disk, -1, 1, 0 );
+  output = edsk_round_trip( &drive.disk, &length );
+  libspectrum_free( output );
+  /* Destroying the ID invalidates the old address, not unrelated payload. */
+  drive.disk.i = id; drive.data = 0xfd;
+  assert( fdd_write_data( &drive ) == FDD_OK && !drive.disk.sector_data );
+  assert( !disk_read_sector_data( &drive.disk, start, 32000, &value ) );
+  *disk = drive.disk;
+}
+
 static void
 edsk_check_large_save_merge( void )
 {
@@ -290,10 +444,14 @@ edsk_check_generated( void )
       assert( !memcmp( disk.track + 145 + 130, "HELLO", 5 ) );
     }
     if( kind == EDSK_POSITIONS ) disk.track[0] = 0x5a; /* literal gap across index */
+    if( kind == EDSK_GAP ) edsk_check_sector( &disk, -2, 1, 1, 1, 1 );
     if( kind == EDSK_MANY ) assert( disk.c_bpt == 6250 );
     if( kind >= EDSK_FULL_32K ) {
       assert( disk.sector_data &&
               disk.c_bpt == ( kind == EDSK_FULL_32K_FM ? 3125 : 6250 ) );
+      edsk_check_controller( &disk, 0x31, kind == EDSK_FULL_32K_GAP, 0 );
+      edsk_check_controller( &disk, 0x31, kind == EDSK_FULL_32K_GAP, 1 );
+      edsk_check_controller( &disk, 0x31, kind == EDSK_FULL_32K_GAP, 2 );
       assert( disk_export_buffer( &disk, DISK_UDI, &output, &output_length ) == DISK_GEOM );
     }
     output = edsk_round_trip( &disk, &output_length );
@@ -310,6 +468,7 @@ edsk_check_generated( void )
     }
     libspectrum_free( output );
     edsk_check_auto_save( &disk, kind == EDSK_CLASSIC );
+    if( kind >= EDSK_FULL_32K ) edsk_check_observation_write( &disk );
     if( kind == EDSK_WEAK ) {
       /* EDSK cannot combine copies and literal gap bytes in one record.
          Never flatten that state or substitute unchanged source bytes. */
@@ -395,6 +554,12 @@ check_edsk_examples( void )
     utils_close_file( &file );
     {
       assert( error == DISK_OK );
+      if( i == 1 ) {
+        int sector;
+        edsk_check_controller( &disk, 8, 1, 0 );
+        for( sector = 0; sector < 8; sector++ )
+          edsk_check_sector( &disk, sector, 0, 0, sector, -1 );
+      }
       output = edsk_round_trip( &disk, &length );
       if( destination ) {
         assert( snprintf( path, sizeof( path ), "%s/%s", destination, names[i] ) < sizeof( path ) );

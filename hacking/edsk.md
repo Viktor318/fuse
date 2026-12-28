@@ -45,7 +45,13 @@ otherwise generated from the status flags. This is live media data, not a
 retained copy of the source DSK file. Original observations already discarded
 on loading cannot be recovered by export.
 
-## Physical writes
+## Controller reads and physical writes
+
+uPD765 READ DATA, READ TRACK and SCAN use a matching captured stream while
+advancing the physical cursor normally; the revolution is not enlarged.
+READ TRACK uses the command's N/DTL rather than the ID's size, permitting
+CRC/gap read-through. Multi-revolution transfers receive enough watchdog time
+for their byte count and clock rate.
 
 Physical writes update the corresponding byte in every captured revolution.
 Partly overwritten reads retain their existing CRC bytes rather than receiving

@@ -3650,6 +3650,39 @@ cpc_classic_plan( const disk_t *source, const cpc_disk_plan_t *plan )
   return 1;
 }
 
+/* The index address mark, which a controller writes at the start of a track
+   when formatting it (e.g. FORMAT on the +3). DSK images can't record it and
+   nothing on the disk depends on it: put gap bytes in its place. The
+   positions of the sectors after it don't change */
+static void
+cpc_drop_index_mark( disk_t *d )
+{
+  int i, j, mfm, first;
+
+  for( i = 6; i < d->c_bpt; i++ ) {
+    if( d->track[i] != 0xfc ) continue;
+
+    mfm = !bitmap_test( d->fm, i );
+    first = mfm ? 15 : 6;
+    if( i < first || !!bitmap_test( d->clocks, i ) != !mfm ||
+        bitmap_test( d->weak, i ) ) continue;
+
+    for( j = 1; j <= first; j++ ) {
+      int clock = mfm && j <= 3;
+      if( d->track[ i - j ] != ( clock ? 0xc2 : 0 ) ||
+          !!bitmap_test( d->clocks, i - j ) != clock ||
+          bitmap_test( d->weak, i - j ) ) break;
+    }
+    if( j <= first ) continue;
+
+    for( j = 0; j <= first; j++ ) {
+      d->track[ i - j ] = mfm ? 0x4e : 0xff;
+      bitmap_reset( d->clocks, i - j );
+    }
+    return;	/* Only one in a track */
+  }
+}
+
 static int
 cpc_make_plan( const disk_t *source, cpc_disk_plan_t *plan )
 {
@@ -3665,10 +3698,19 @@ cpc_make_plan( const disk_t *source, cpc_disk_plan_t *plan )
   if( ( source->density == DISK_HD ) != ( maximum > 10416 ) ) return DISK_GEOM;
   plan->count = source->sides * source->cylinders;
   plan->tracks = libspectrum_new0( cpc_track_plan_t, plan->count );
+  size = (size_t)plan->count * source->tlen;
+  view.data = libspectrum_new( libspectrum_byte, size );
+  memcpy( view.data, source->data, size );
   for( i = 0; i < plan->count; i++ ) {
+    DISK_SET_TRACK_IDX( (&view), i );
+    cpc_drop_index_mark( &view );
     error = ecpc_track( &view, i, header, sectors, &size );
     if( !error ) error = cpc_validate_track( &view, header, sectors );
-    if( error ) { cpc_free_plan( plan ); return error; }
+    if( error ) {
+      libspectrum_free( view.data );
+      cpc_free_plan( plan );
+      return error;
+    }
     header_size = ( 24 + header[0x15] * 8 + 255 ) & ~255;
     plan->tracks[i].header = libspectrum_new( libspectrum_byte, header_size );
     memcpy( plan->tracks[i].header, header, header_size );
@@ -3679,6 +3721,7 @@ cpc_make_plan( const disk_t *source, cpc_disk_plan_t *plan )
     plan->tracks[i].size = size; plan->tracks[i].bpt = view.c_bpt;
     for( j = 0; j < header[0x15]; j++ ) if( sectors[j].record ) captures++;
   }
+  libspectrum_free( view.data );
   for( record = source->sector_data; record; record = record->next ) supplied++;
   if( captures != supplied ) { cpc_free_plan( plan ); return DISK_GEOM; }
   plan->classic = cpc_classic_plan( source, plan );

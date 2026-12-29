@@ -81,7 +81,9 @@ marks, CRC representation, recording mode, weak regions, payload extents and
 captured read streams. Every byte and map bit must belong to a representable
 region or canonical padding; extra clocks, mixed encoding and unsupported
 layouts are rejected rather than silently flattened. Classic selection also
-checks the implicit positions and capacity used by its reader. The selected
+checks the implicit positions and capacity used by its reader. The one
+exception is the index address mark a controller writes when formatting a
+track: it is left out, as no image of this format can record it. The selected
 plan is then serialized once, without decoding the output in production.
 Export does not alter mounted media or use temporary files.
 

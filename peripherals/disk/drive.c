@@ -287,13 +287,12 @@ drive_finish_eject( const disk_drive_info_t *drive )
   ui_media_drive_update_menus( drive, UI_MEDIA_DRIVE_UPDATE_EJECT );
 }
 
+/* Offer to save the disk if it was modified. Returns non-zero if cancelled
+   or failed */
 static int
-drive_eject( const disk_drive_info_t *drive )
+drive_confirm_changes( const disk_drive_info_t *drive )
 {
-  if( !drive->fdd->loaded )
-    return 0;
-
-  if( drive->fdd->disk.dirty ) {
+  if( drive->fdd->loaded && drive->fdd->disk.dirty ) {
 
     ui_confirm_save_t confirm = ui_media_confirm_dirty( drive->name );
 
@@ -309,6 +308,17 @@ drive_eject( const disk_drive_info_t *drive )
 
     }
   }
+
+  return 0;
+}
+
+static int
+drive_eject( const disk_drive_info_t *drive )
+{
+  if( !drive->fdd->loaded )
+    return 0;
+
+  if( drive_confirm_changes( drive ) ) return 1;
 
   drive_finish_eject( drive );
   return 0;
@@ -339,6 +349,17 @@ disk_drive_eject_all( void )
   GSList *item;
   item = g_slist_find_custom( registered_drives, NULL, eject_all );
   return item ? 1 : 0;
+}
+
+int
+disk_drive_confirm_changes( void )
+{
+  GSList *entry;
+
+  for( entry = registered_drives; entry; entry = entry->next )
+    if( drive_confirm_changes( entry->data ) ) return 1;
+
+  return 0;
 }
 
 

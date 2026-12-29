@@ -15,6 +15,15 @@ The changes of Fuse itself are in [ChangeLog](ChangeLog).
   to 2x on these and to 1x on the others. Switching back also restores the
   graphics filter used before (e.g. PAL TV).
 
+### Resume last session
+
+- The disks are kept until the next start too, with their unsaved changes;
+  *Save* still writes the original file.
+- The tape is not lost at exit: *File > Exit* and closing the window used to
+  eject it before Fuse saved the session.
+- Fuse still asks at exit whether to save a modified tape or disk. If not,
+  the file is unchanged, but the changes are there after resuming.
+
 ### Upstream Fuse
 
 From upstream `master` (up to `3b51cf56`):
@@ -30,6 +39,8 @@ From upstream `master` (up to `3b51cf56`):
   disks.
 - Saving as `.dsk` writes an extended DSK if the plain format is not enough:
   a new, unformatted +3 disk and disks with weak sectors can now be saved.
+  The upstream code would refuse disks formatted on the +3; that is fixed in
+  this edition.
 - The disk controller of the +3 handles oversized sectors.
 
 This edition only warns of losses that matter when saving (e.g. the tape or

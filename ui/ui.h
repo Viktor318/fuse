@@ -118,6 +118,8 @@ int ui_mouse_release( int suspend ); /* UI: ungrab, return 0 if done */
 
 /* Write the current tape out */
 int ui_tape_close( void ); /* Synchronous legacy eject; may prompt. */
+/* Offer to save a modified tape, but leave it inserted */
+int ui_tape_confirm_changes( void );
 int ui_tape_write( void );
 
 int ui_mdr_write( int which, int saveas );

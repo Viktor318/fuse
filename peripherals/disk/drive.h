@@ -63,6 +63,8 @@ disk_drive_info_t *disk_drive_find( fuse_disk_controller controller, int drive )
 void disk_drive_foreach( void (*visit)( const disk_drive_info_t *drive ) );
 int disk_drive_any_available( void );
 int disk_drive_eject_all( void );
+/* Offer to save the modified disks, but leave them inserted */
+int disk_drive_confirm_changes( void );
 
 int disk_drive_insert( const disk_drive_info_t *drive,
                            const char *filename, int autoload );

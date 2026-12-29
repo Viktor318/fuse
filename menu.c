@@ -1143,10 +1143,18 @@ menu_check_media_changed( void )
 {
   int confirm, i;
 
-  confirm = ui_tape_close(); if( confirm ) return 1;
+  if( settings_current.resume_last_session ) {
+    /* The tape and the disks stay in: they are saved with the session */
+    confirm = ui_tape_confirm_changes(); if( confirm ) return 1;
 
-  confirm = disk_drive_eject_all();
-  if( confirm ) return 1;
+    confirm = disk_drive_confirm_changes();
+    if( confirm ) return 1;
+  } else {
+    confirm = ui_tape_close(); if( confirm ) return 1;
+
+    confirm = disk_drive_eject_all();
+    if( confirm ) return 1;
+  }
 
   for( i = 0; i < 8; i++ ) {
     confirm = if1_mdr_eject( i );

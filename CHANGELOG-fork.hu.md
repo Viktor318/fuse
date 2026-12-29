@@ -15,6 +15,16 @@ v1.10.1-hu.4-ig: 1.10.1, a v1.10.0-hu.1-ig: 1.10.0). Magának a Fuse-nak a vált
   alaphelyzetbe állt: a Timex gépeken 2×, a többin 1× lett. A visszaváltás a
   korábbi grafikus szűrőt (például PAL TV) is visszahozza.
 
+### Folytatás ott, ahol abbahagytam
+
+- A lemezek is megmaradnak a következő indításig, a nem mentett
+  módosításokkal együtt; a *Mentés* továbbra is az eredeti fájlba ír.
+- A kazetta kilépéskor nem veszik el: eddig a *Fájl > Kilépés* és az ablak
+  bezárása kivette, mielőtt a Fuse elmentette volna.
+- Kilépéskor a Fuse továbbra is megkérdezi, mentse-e a módosított kazettát
+  vagy lemezt. Nem válasz esetén a fájl nem változik, de a módosítás a
+  folytatáskor megvan.
+
 ### Upstream Fuse
 
 Az upstream `master`-ből (`3b51cf56`-ig):
@@ -30,6 +40,8 @@ Az upstream `master`-ből (`3b51cf56`-ig):
   lemezeket.
 - A `.dsk` mentés kiterjesztett DSK-t készít, ha a sima formátum nem elég:
   így az új, formázatlan +3 lemez és a gyenge szektoros lemez is menthető.
+  Az upstream kódja a +3-on formázott lemezt visszautasítaná; ebben a
+  változatban ez javítva van.
 - A +3 lemezvezérlője jól kezeli a rendkívül hosszú szektorokat is.
 
 Ebben a változatban a mentéskor csak a lényeges veszteségre figyelmeztet

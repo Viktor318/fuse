@@ -54,5 +54,6 @@ int plusd_disk_writeprotect( plusd_drive_number which, int wrprot );
 fdd_t *plusd_get_fdd( plusd_drive_number which );
 
 int plusd_unittest( void );
+int plusd_snapshot_disk_busy( void );
 
 #endif                  /* #ifndef FUSE_PLUSD_H */

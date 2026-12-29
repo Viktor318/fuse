@@ -197,6 +197,41 @@ crc_add( upd_fdc *f, fdd_t *d )
   f->crc = crc_fdc( f->crc, d->data & 0xff );
 }
 
+/* The physical cursor still crosses index normally. Only an explicitly
+   captured oversized sector stream supplies bytes absent from that track. */
+static void
+read_sector_byte( upd_fdc *f, int offset )
+{
+  fdd_t *d = f->current_drive;
+  libspectrum_byte value;
+  int start = -1;
+  if( d->disk.sector_data && d->selected && d->ready && d->loadhead &&
+      d->disk.track && d->disk.c_bpt ) {
+    start = ( d->disk.i - offset ) % d->disk.c_bpt;
+    if( start < 0 ) start += d->disk.c_bpt;
+  }
+  fdd_read_data( d );
+  if( start >= 0 && disk_read_sector_data( &d->disk, start, offset, &value ) ) {
+    d->data = value;
+    d->marks = f->mf ? 0 : 1;
+  }
+  crc_add( f, d );
+}
+
+static libspectrum_dword
+transfer_timeout( const upd_fdc *f )
+{
+  libspectrum_dword ticks = 4 * machine_current->timings.processor_speed / 10;
+  if( f->current_drive->disk.c_bpt &&
+      f->sector_length > f->current_drive->disk.c_bpt ) {
+    unsigned int usec = f->sector_length * ( f->mf ? 32 : 64 );
+    if( f->clock == UPD_CLOCK_8MHZ ) usec /= 2;
+    ticks += ( ( usec + 999 ) / 1000 ) *
+             ( machine_current->timings.processor_speed / 1000 );
+  }
+  return ticks;
+}
+
 /* 
    Read next ID into f->id_*
    return 0 if found an ID 
@@ -232,9 +267,9 @@ read_id( upd_fdc *f )
 	continue;
       }
     }
-    fdd_read_data( d );
-    if( d->index ) f->rev--;
     if( f->mf ) {	/* double density (MFM) */
+      fdd_read_data( d );
+      if( d->index ) f->rev--;
       if( d->data != 0x00fe )
 	continue;
     } else {		/* single density (FM) */
@@ -358,7 +393,7 @@ read_datamark( upd_fdc *f )
 	return 1;
       }
     }
-    if( d->data != 0x00fb )
+    if( d->data != 0xfffb )
       f->ddam = 1;
     else
       f->ddam = 0;
@@ -612,6 +647,9 @@ start_read_diag( upd_fdc *f )
       f->status_register[2] |= UPD_FDC_ST2_BAD_CYLINDER;
   }
 
+  /* READ TRACK uses the command's N/DTL, not each ID's advertised size.
+     This is how software reads literal CRC and gap bytes after a sector. */
+  f->sector_length = f->rlen;
   if( read_datamark( f ) > 0 ) {	/* not found */
     f->status_register[0] |= UPD_FDC_ST0_INT_ABNORM;
     goto abort_read_diag;
@@ -620,9 +658,7 @@ start_read_diag( upd_fdc *f )
   f->main_status |= UPD_FDC_MAIN_DATAREQ | UPD_FDC_MAIN_DATA_READ;
   f->data_offset = 0;
   event_remove_type( timeout_event );
-  event_add_with_data( tstates + 4 *			/* 2 revolution: 2 * 200 / 1000  */
-		       machine_current->timings.processor_speed / 10,
-		       timeout_event, f );
+  event_add_with_data( tstates + transfer_timeout( f ), timeout_event, f );
   return;
 
 abort_read_diag:
@@ -722,9 +758,7 @@ abort_read_data:
     f->main_status |= UPD_FDC_MAIN_DATA_WRITE;
   f->data_offset = 0;
   event_remove_type( timeout_event );
-  event_add_with_data( tstates + 4 *			/* 2 revolution: 2 * 200 / 1000  */
-		       machine_current->timings.processor_speed / 10,
-		       timeout_event, f );
+  event_add_with_data( tstates + transfer_timeout( f ), timeout_event, f );
 }
 
 static void
@@ -812,9 +846,7 @@ abort_write_data:
   f->main_status |= UPD_FDC_MAIN_DATAREQ | UPD_FDC_MAIN_DATA_WRITE;
   f->data_offset = 0;
   event_remove_type( timeout_event );
-  event_add_with_data( tstates + 4 *			/* 2 revolution: 2 * 200 / 1000 */
-		       machine_current->timings.processor_speed / 10,
-		       timeout_event, f );
+  event_add_with_data( tstates + transfer_timeout( f ), timeout_event, f );
 }
 
 static void
@@ -998,7 +1030,7 @@ upd_fdc_read_data( upd_fdc *f )
 
   if( f->state == UPD_FDC_STATE_EXE ) {		/* READ_DATA/READ_DIAG */
     f->data_offset++;				/* count read bytes */
-    fdd_read_data( d ); crc_add( f, d );	/* read a byte */
+    read_sector_byte( f, f->data_offset - 1 );
 
     /* Speedlock hack */
     if( f->speedlock > 0 && !d->do_read_weak ) {	/* do not conflict with fdd weak reads */
@@ -1015,14 +1047,14 @@ upd_fdc_read_data( upd_fdc *f )
     r = d->data & 0xff;
     if( f->data_offset == f->rlen ) {	/* send only rlen byte to host */
       while( f->data_offset < f->sector_length ) {
-	fdd_read_data( d ); crc_add( f, d );
+        read_sector_byte( f, f->data_offset );
 	f->data_offset++;
       }
     }
     if( ( f->cmd->id == UPD_CMD_READ_DIAG || f->cmd->id == UPD_CMD_READ_DATA )
         && f->data_offset == f->sector_length ) {       /* read the CRC */
-      fdd_read_data( d ); crc_add( f, d );
-      fdd_read_data( d ); crc_add( f, d );
+      read_sector_byte( f, f->data_offset );
+      read_sector_byte( f, f->data_offset + 1 );
       if( f->crc != 0x000 ) {
 	f->status_register[2] |= UPD_FDC_ST2_DATA_ERROR;
 	f->status_register[1] |= UPD_FDC_ST1_CRC_ERROR;
@@ -1238,7 +1270,7 @@ upd_fdc_write_data( upd_fdc *f, libspectrum_byte data )
       return;
     } else {						/* SCAN */
       f->data_offset++;
-      fdd_read_data( d ); crc_add( f, d );
+      read_sector_byte( f, f->data_offset - 1 );
       if( f->data_offset == 1 && d->data == data )     /* `scan hit' */
         f->status_register[2] |= UPD_FDC_ST2_SCAN_HIT;
 
@@ -1252,8 +1284,8 @@ upd_fdc_write_data( upd_fdc *f, libspectrum_byte data )
       }
 
       if( f->data_offset == f->sector_length ) {	/* read the CRC */
-	fdd_read_data( d ); crc_add( f, d );
-	fdd_read_data( d ); crc_add( f, d );
+        read_sector_byte( f, f->data_offset );
+        read_sector_byte( f, f->data_offset + 1 );
 	if( f->crc != 0x000 ) {
 	  f->status_register[2] |= UPD_FDC_ST2_DATA_ERROR;
 	  f->status_register[1] |= UPD_FDC_ST1_CRC_ERROR;
@@ -1484,6 +1516,7 @@ upd_fdc_write_data( upd_fdc *f, libspectrum_byte data )
       head_load( f );
       return;
     case UPD_CMD_SCAN:			/* & 0x0c >> 2 == 00 - equal, 10 - low, 11 - high */
+      f->del_data = 0; /* SCAN has no deleted-data variant or prior-command state. */
       f->scan = ( f->command_register & 0x0c ) >> 2 == 0 ? UPD_SCAN_EQ : 
 		( f->command_register & 0x0c ) >> 2 == 0x03 ? UPD_SCAN_HI :
 							     UPD_SCAN_LO;

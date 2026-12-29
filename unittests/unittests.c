@@ -4736,8 +4736,8 @@ disk_write_blank_disk_cpc_save_test( void )
 {
   char temporary_path[] = "/tmp/fuse-disk-blank-cpc-XXXXXX";
   char filename[ PATH_MAX ];
-  disk_t disk;
-  int fd, r = 0;
+  disk_t disk, reopened = { 0 };
+  int fd, i, r = 0;
 
   /* mkdtemp is not provided by MinGW; use mkstemp to obtain a unique
      filename prefix instead. */
@@ -4752,10 +4752,22 @@ disk_write_blank_disk_cpc_save_test( void )
   memset( &disk, 0, sizeof( disk ) );
   if( disk_new( &disk, 2, 80, DISK_DENS_AUTO, DISK_UDI ) != DISK_OK ) r++;
 
-  /* Saving as a classic CPCEMU .dsk image must be refused */
+  /* Classic CPC cannot hold blank tracks; automatic .dsk saves use EDSK. */
   disk.type = DISK_TYPE_NONE;
-  if( disk_write( &disk, filename ) != DISK_GEOM ) r++;
+  if( disk_write( &disk, filename ) != DISK_OK || disk.type != DISK_ECPC ) r++;
+  if( !r && disk_open( &reopened, filename, 0, 0 ) != DISK_OK ) r++;
+  if( !r && ( reopened.type != DISK_ECPC || reopened.sides != 2 ||
+              reopened.cylinders != 80 ) ) r++;
+  if( !r ) {
+    disk_t *a = &disk, *b = &reopened;
+    for( i = 0; i < 160; i++ ) {
+      DISK_SET_TRACK_IDX( a, i ); DISK_SET_TRACK_IDX( b, i );
+      if( a->c_bpt != b->c_bpt || memcmp( a->track, b->track,
+            a->c_bpt + 3 * DISK_CLEN( a->c_bpt ) ) ) { r++; break; }
+    }
+  }
 
+  disk_close( &reopened );
   disk_close( &disk );
   unlink( filename );
 

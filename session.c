@@ -23,7 +23,8 @@
      fuse-last-session.tzx   the tape, if one was inserted
      fuse-last-session.txt   the tape's current block
 
-   Snapshots don't hold the tape, so it is written separately. */
+   The tape is written separately, whether or not the user has chosen to
+   include it in snapshots. */
 
 #include "config.h"
 
@@ -66,7 +67,7 @@ session_save( void )
       session_path( info, sizeof( info ), "txt" ) )
     return 1;
 
-  if( snapshot_write( snapshot ) ) return 1;
+  if( snapshot_write_session( snapshot ) ) return 1;
 
   remove( tape );
   remove( info );

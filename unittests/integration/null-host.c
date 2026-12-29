@@ -698,6 +698,19 @@ open_demo( const char *filename, const char *movie_target,
       result = fuse_host_answer_rzx_external_snapshot( request.id, NULL,
                                                        &request );
       return result != FUSE_HOST_OPERATION_CANCELLED;
+    case FUSE_OPEN_REPLACE_SNAPSHOT_TAPE:
+      puts( "host: snapshot contains tape; keep current modified tape" );
+      result = fuse_host_answer_snapshot_tape( request.id,
+                                                FUSE_MEDIA_DECISION_KEEP, NULL,
+                                                &request );
+      break;
+    case FUSE_OPEN_REPLACE_SNAPSHOT_DISK:
+      printf( "host: snapshot contains floppy controller=%d slot=%d; keep current disk\n",
+              (int)request.detail.floppy.controller, request.detail.floppy.slot );
+      result = fuse_host_answer_snapshot_disk( request.id,
+                                                FUSE_MEDIA_DECISION_KEEP, NULL,
+                                                &request );
+      break;
     case FUSE_OPEN_MAP_JOYSTICK:
       printf( "host: snapshot joystick %s; %s\n",
               libspectrum_joystick_name( request.detail.joystick.type ),

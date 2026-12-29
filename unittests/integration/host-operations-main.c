@@ -658,7 +658,8 @@ host_operations_test( int argc, char **argv )
                    !strcmp( argv[1], "legacy-tape-recording-internal" ) ||
                    !strcmp( argv[1], "tape-info" );
   provider.custom = !strcmp( argv[1], "open-custom" );
-  provider.synthetic_beta = !strcmp( argv[1], "disk-save-beta" );
+  provider.synthetic_beta = !strcmp( argv[1], "disk-save-beta" ) ||
+                            !strcmp( argv[1], "disk-snapshot" );
   provider.synthetic_buttons = !strcmp( argv[1], "machine-buttons" ) ||
                                !strcmp( argv[1], "machine-button-fixture" );
   assert( fuse_host_release_all() == FUSE_HOST_OPERATION_NOT_READY );
@@ -710,7 +711,8 @@ host_operations_test( int argc, char **argv )
   fuse_host_machine_info *initial = NULL;
   fuse_host_machine_list *models = NULL;
   fuse_host_callbacks callbacks = {
-    .machine_reset = check_reset, .machine_reset_context = &resets
+    .machine_reset = check_reset, .machine_reset_context = &resets,
+    .diagnostic = check_snapshot_diagnostic
   };
   assert( fuse_host_copy_machine_info( &initial ) == FUSE_HOST_OPERATION_NOT_READY );
   assert( fuse_host_prepare( config, &resources, &callbacks ) == FUSE_INIT_READY );
@@ -815,6 +817,14 @@ host_operations_test( int argc, char **argv )
     assert( resets > 1 );
   } else if( !strcmp( argv[1], "record-rzx-restore" ) ) {
     check_rzx_recording_restore();
+  } else if( !strcmp( argv[1], "disk-snapshot" ) ) {
+    check_disk_snapshots();
+  } else if( !strcmp( argv[1], "plus3-snapshot" ) ) {
+    check_plus3_snapshots();
+  } else if( !strcmp( argv[1], "edsk-export" ) ) {
+    check_edsk_examples();
+  } else if( !strcmp( argv[1], "record-rzx-media" ) ) {
+    check_rzx_media();
   } else if( !strcmp( argv[1], "record-rzx" ) ) {
     check_rzx_recording_operations();
   } else if( !strcmp( argv[1], "rzx-joystick-fixture" ) ) {
@@ -836,7 +846,11 @@ host_operations_test( int argc, char **argv )
     } else if( !strcmp( argv[1], "open-fallback" ) ) {
       assert( resets == 6 );
       check_machine( "48", LIBSPECTRUM_MACHINE_48, 50 );
-    } else if( !strcmp( argv[1], "open-snapshot" ) ) assert( resets == 2 );
+    } else if( !strcmp( argv[1], "open-snapshot" ) ) {
+      assert( resets == 2 );
+      check_snapshot_tape();
+      check_snapshot_capture();
+    }
   } else if( !strcmp( argv[1], "tape-contract" ) ) {
     check_tape_workflow();
   } else if( !strcmp( argv[1], "autoload-success" ) ||

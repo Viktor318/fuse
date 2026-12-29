@@ -15,6 +15,27 @@ The changes of Fuse itself are in [ChangeLog](ChangeLog).
   to 2x on these and to 1x on the others. Switching back also restores the
   graphics filter used before (e.g. PAL TV).
 
+### Upstream Fuse
+
+From upstream `master` (up to `3b51cf56`):
+
+- SZX snapshots include the inserted +3, Beta, +D and Opus disks, with
+  their unsaved changes. Can be turned off in *Options > Media* ("Include
+  supported disks in snapshots").
+- The tape can be included too, with the selected block ("Include tape in
+  snapshots", off by default).
+- If a snapshot being loaded has a tape or a disk and the current one has
+  been modified, Fuse asks whether to keep or save it.
+- The initial snapshot of an RZX recording always includes the tape and the
+  disks.
+- Saving as `.dsk` writes an extended DSK if the plain format is not enough:
+  a new, unformatted +3 disk and disks with weak sectors can now be saved.
+- The disk controller of the +3 handles oversized sectors.
+
+This edition only warns of losses that matter when saving (e.g. the tape or
+a disk was in use), and says if the requested tape was left out of a `.z80`
+or `.sna` file.
+
 ## v1.10.2-hu.1 – 2026-12-27
 
 Now based on Fuse 1.10.2 (its changes are in [ChangeLog](ChangeLog)), with

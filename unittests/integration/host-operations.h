@@ -99,6 +99,14 @@ void check_host_poke_finder( void );
 void check_host_binary( void );
 void check_pok_open( void );
 void check_file_open( const char *mode );
+void check_snapshot_tape( void );
+void check_snapshot_capture( void );
+void check_rzx_media( void );
+void check_disk_snapshots( void );
+void check_plus3_snapshots( void );
+void check_edsk_examples( void );
+void check_snapshot_diagnostic( void *context, fuse_diagnostic_level level,
+                                 const char *message );
 void write_disk_fixture( const char *filename );
 void check_floppy_merge( void );
 void check_open_floppy( void );

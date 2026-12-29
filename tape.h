@@ -35,6 +35,15 @@ int
 tape_read_buffer( unsigned char *buffer, size_t length, libspectrum_id_t type,
 		  const char *filename, int autoload );
 
+/* Prepare an independent embedded tape without touching the mounted tape.
+   On success the caller owns *prepared; NULL means no embedded tape.
+   Installation consumes the prepared tape only on success. */
+int tape_snapshot_prepare( libspectrum_snap *snap, libspectrum_tape **prepared );
+int tape_snapshot_install( libspectrum_tape *prepared );
+/* Capture contents and block position, accumulating snapshot loss flags.
+   Does not stop playback/recording or clear the tape's modified status. */
+int tape_snapshot_capture( libspectrum_snap *snap, int *flags );
+
 int tape_rewind( void );
 int tape_select_block( size_t n );
 int tape_select_block_no_update( size_t n );

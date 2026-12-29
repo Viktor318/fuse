@@ -563,14 +563,42 @@ stay staged until the last reply, when Fuse restores the snapshot and performs
 companion POK lookup and display refresh. Automatic Kempston enablement is
 independent of the mapping choice.
 
-Host Open of an RZX also returns joystick questions for its initial snapshot.
+Embedded snapshot tapes are decoded and their block positions validated
+before the machine is restored. Empty or unmodified decks are replaced
+without a question. A modified or recording tape returns
+`FUSE_OPEN_REPLACE_SNAPSHOT_TAPE`, after any joystick questions. Reply with
+`fuse_host_answer_snapshot_tape()`: SAVE needs a destination path, DISCARD
+replaces without saving, KEEP retains the current tape and block position,
+and CANCEL abandons the snapshot load. A failed save also abandons the load
+without restoring the machine or replacing the tape. Proposed joystick
+mappings are not applied on cancellation. Consume each returned question
+using its matching answer function and fresh ID.
+
+Installed tapes are independent of the snapshot, initially unmodified and
+stopped; autoload is not triggered. A snapshot without embedded tape data
+leaves the mounted tape in place. The legacy UI offers keep/save/discard/cancel
+through its existing questions for modified tapes.
+
+Embedded +3, Beta Disk, +D and Opus images are decoded and checked against configured
+hardware before any media or machine state is replaced. All drives are staged
+together. Dirty disks return `FUSE_OPEN_REPLACE_SNAPSHOT_DISK` after joystick and
+tape questions; `detail.floppy` identifies the controller and zero-based slot.
+Reply with `fuse_host_answer_snapshot_disk()` using SAVE, DISCARD, KEEP or CANCEL.
+SAVE accepts NULL for an existing target; otherwise it requires a chosen path.
+A reply may return the next drive question with a fresh ID. Cancellation or save
+failure abandons the restore without replacing any disk, although already
+requested saves remain saved. A missing image, or KEEP, retains the current
+medium, write protection and cylinder across controller reset. Installed images
+are clean and have no host save target. Loading requires the matching controller
+in the snapshot and an enabled configured drive; it does not silently add drives.
+
+Host Open of an RZX also returns snapshot questions for its initial snapshot.
 If the recording needs an external snapshot, Open returns
 `FUSE_OPEN_RZX_EXTERNAL_SNAPSHOT`; reply with a chosen filename or NULL to
 cancel via `fuse_host_answer_rzx_external_snapshot()`. The reply can return a
-joystick question for that snapshot. Replay starts only after the required
+snapshot question for that snapshot. Replay starts only after the required
 replies and restore. Later restores during playback retain existing behavior.
-Legacy snapshot and RZX dialogs are unchanged; other File Open branches can
-still call linked UI services.
+Other File Open branches can still call linked UI services.
 
 `fuse_host_play_rzx()` starts replay from a chosen RZX path and returns the
 same questions as Open, but refuses to replace an active replay or recording.
@@ -589,11 +617,23 @@ null host checks idle, recording and playback state, rejects an outdated
 rollback generation, selects a versioned point, continues the saved recording
 and reopens the finalised result.
 
+When an initial snapshot is embedded, it includes the current tape contents and
+block position and +3/Beta/+D/Opus disk contents independently of
+`snapshot_include_tape` and `snapshot_include_disks`. Capture does not clear
+unsaved changes or stop the tape. Unrepresentable in-progress state produces
+information-loss diagnostics. If media export fails, recording does not start;
+media is never silently omitted. Choosing no initial snapshot skips this capture.
+Manual, automatic and final checkpoints remain media-free even when ordinary
+snapshot media inclusion is enabled. Finalisation retains the founding image.
+
 `fuse_host_record_rzx_from_snapshot()` starts from a chosen snapshot;
 `fuse_host_continue_rzx_recording()` restores the final snapshot of a chosen
-recording and writes back to that path on Stop. Both can return joystick
-questions through the same reply API as File Open. Fuse stages the decoded
+recording and writes back to that path on Stop. Both can return snapshot
+questions through the same reply APIs as File Open. Fuse stages the decoded
 input until the choices are resolved; recording starts only after restore.
+Starting a new recording from a snapshot captures the tape actually mounted
+after those choices. Continuing a recording retains its existing founding image
+rather than capturing another copy from the current deck.
 
 `fuse_host_copy_rzx_state(&state)` fills a caller-owned `fuse_rzx_state` with
 `FUSE_RZX_IDLE`, `FUSE_RZX_PLAYBACK` or `FUSE_RZX_RECORDING`. No disposal is
@@ -614,9 +654,14 @@ back to the latest snapshot without enumerating points. For a picker, call
 each snapshot. Pass the zero-based ordinal, not the frame number, to
 `fuse_host_select_rzx_rollback_point(list->generation, i, &request)`.
 The chosen snapshot must match the current machine. Rollback truncates the
-recording before restoring and can park for joystick mapping. Declining a
-mapping does not cancel rollback. Recording resumes after restore; a failed
-restore does not undo the truncation.
+recording before restoring and can park for snapshot decisions. Declining a
+joystick mapping does not cancel rollback. Recording resumes after restore; a
+failed or cancelled restore does not undo the truncation.
+
+Ordinary checkpoints retain current tape contents and position, including any
+changes since the checkpoint. They cannot guarantee deterministic rollback after
+media operations. Selecting the founding snapshot restores its embedded tape
+through the normal dirty-media choices; KEEP retains the current medium instead.
 
 The owned `fuse_rzx_rollback_list` contains `count` and `frames` (zero and NULL
 when empty). Free the entire list with `fuse_rzx_rollback_list_free(list)`,
@@ -643,7 +688,7 @@ shuts down on failure; this is not a universal error-safe loading API.
 
 `fuse_host_save_snapshot_file(path)` is chosen-target Save Snapshot, separate from
 File Open and not a checkpoint/buffer interface. The borrowed path must be
-nonempty. `snapshot_write` owns filename format inference, fallback to SZX for
+nonempty. The common writer owns filename format inference, fallback to SZX for
 unknown/non-snapshot names, conversion-loss warnings, export and encoding.
 Warnings do not turn a successful legacy save into an error.
 
@@ -651,7 +696,8 @@ The engine entry uses the menu's nested pause/write/unpause sequence. First paus
 can finalize competition-mode RZX recording even if the snapshot write fails;
 non-competition RZX recording remains active. Existing pause/unpause return
 conventions are retained, and the operation maps the writer's nonzero result to
-MEDIA_ERROR, not machine FAILED. Reentrant caller operations remain BUSY.
+MEDIA_ERROR, not machine FAILED. Reentrant caller operations and saves attempted
+while another media decision is pending return BUSY.
 
 No chooser or extra overwrite confirmation is added: target approval belongs to
 the selected UI/host before this chosen-target call, and existing files can be
@@ -659,6 +705,45 @@ truncated/replaced. A codec failure before output may leave a target untouched;
 a write/close failure may leave partial or even complete bytes. No cleanup retry,
 output rollback, durability or full deterministic-state guarantee is imposed.
 Actual snapshot restore still uses existing File Open semantics and limitations.
+
+The runtime setting `snapshot_include_tape` defaults to zero. When enabled,
+ordinary saves export current tape contents and block position using libspectrum's
+format selection, independently of the chosen snapshot format. Inclusion does
+not clear the tape's modified status or stop playback/recording. Capture and
+format information-loss flags are combined; in-progress tape operations report
+major loss. RZX and internal checkpoint captures do not use this preference.
+
+The separate `snapshot_include_disks` preference defaults to one. It captures
+current +3, Beta Disk, +D and Opus contents, including unsaved edits. Beta uses
+UDI, +D uses MGT/IMG, Opus uses OPD, and +3 uses DSK or extended DSK. EDSK
+capabilities and fidelity limits are described in the [EDSK reference](edsk.md).
+Capture does not modify mounted media, reread its source files or use temporary
+files. Unsupported representations fail rather than being silently flattened.
+
+Beta/+D/Opus preserve cylinders and write protection. The +3 envelope preserves
+drive/motor configuration and active side, but not write protection, physical
+cylinders or controller parameters; their omission reports minor loss. Kept or
+absent +3 images retain their existing position and write protection across
+reset rather than rewinding the mounted disks.
+
+Active controller commands, partial commands, pending results and asynchronous
++3 seeks report major loss; motor activity alone does not. Flipped Beta/+D/Opus
+disks also report major loss; +3 side-B selection is preserved. Omission by the
+chosen snapshot format reports minor loss. Microdrive and IDE are not covered
+by this preference.
+
+The original `fuse_host_save_snapshot_file()` returns MEDIA_ERROR if requested
+media cannot be represented, without asking a linked UI or saving an incomplete
+snapshot. Hosts that want an omission decision can instead call
+`fuse_host_request_snapshot_save(path, &request)`. Unsupported export returns
+NEEDS_DECISION with `FUSE_OPEN_SAVE_SNAPSHOT_WITHOUT_TAPE` for tape-only capture,
+or `FUSE_OPEN_SAVE_SNAPSHOT_WITHOUT_MEDIA` when disk inclusion was requested.
+Execution is parked and the captured machine state and chosen path are retained.
+Reply through `fuse_host_answer_snapshot_save(id, 1)` to save without requested
+media, or pass zero to
+cancel. A valid reply consumes the ID, including on write failure. Cancellation
+does not touch the target file. Corrupt data and other codec errors fail directly,
+without an omission question. The legacy UI offers the same omit/cancel choice.
 
 ## Tape operations
 

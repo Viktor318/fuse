@@ -443,14 +443,38 @@ fuse_host_save_snapshot_file( const char *filename )
   fuse_host_operation_result result = fuse_engine_check_operation();
   if( result != FUSE_HOST_OPERATION_OK ) return result;
   if( !filename || !*filename ) return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
+  if( fuse_engine_pending_decision() != FUSE_DECISION_NONE )
+    return FUSE_HOST_OPERATION_BUSY;
   fuse_engine_begin_operation();
   /* Chosen-target portion of menu_file_savesnapshot; no second chooser or
      overwrite decision. Preserve its pause/unpause side effects and ordering. */
   fuse_emulation_pause();
-  error = snapshot_write( filename );
+  error = snapshot_write_no_prompt( filename );
   fuse_emulation_unpause();
   fuse_engine_end_operation();
   return error ? FUSE_HOST_OPERATION_MEDIA_ERROR : FUSE_HOST_OPERATION_OK;
+}
+
+fuse_host_operation_result
+fuse_host_request_snapshot_save( const char *filename, fuse_open_request *request )
+{
+  int error;
+  fuse_host_operation_result result;
+
+  if( !request ) return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
+  *request = (fuse_open_request){ 0 };
+  result = fuse_engine_check_operation();
+  if( result != FUSE_HOST_OPERATION_OK ) return result;
+  if( !filename || !*filename ) return FUSE_HOST_OPERATION_INVALID_ARGUMENT;
+  if( fuse_engine_pending_decision() != FUSE_DECISION_NONE )
+    return FUSE_HOST_OPERATION_BUSY;
+  fuse_engine_begin_operation();
+  fuse_emulation_pause();
+  error = snapshot_request_save( filename, request );
+  fuse_emulation_unpause();
+  fuse_engine_end_operation();
+  if( error ) return FUSE_HOST_OPERATION_MEDIA_ERROR;
+  return request->id ? FUSE_HOST_OPERATION_NEEDS_DECISION : FUSE_HOST_OPERATION_OK;
 }
 
 fuse_host_operation_result

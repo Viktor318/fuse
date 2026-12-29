@@ -1053,6 +1053,8 @@ static void fuse_show_help( void )
    "                       AY-3-8912 sound chip (Custom: --ay-channel-a/b/c\n"
    "                       Left, Centre or Right).\n"
    "--snapshot <filename>  Load snapshot <filename>.\n"
+   "--snapshot-include-tape Include tape in saved snapshots (default: off).\n"
+   "--snapshot-include-disks Include +3/Beta/+D/Opus disks in snapshots (default: on).\n"
    "--speed <percentage>   How fast should emulation run?\n"
    "--tape <filename>      Open tape file <filename>.\n"
    "--version              Print version number and exit.\n"

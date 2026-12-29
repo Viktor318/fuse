@@ -214,11 +214,13 @@ ui_pokemem_selector( const char *filename )
 }
 
 int null_ui_query_calls;
+int (*ui_null_query_test_hook)( const char *message );
 
 int
 ui_query_message( const char *message )
 {
   null_ui_query_calls++;
+  if( ui_null_query_test_hook ) return ui_null_query_test_hook( message );
   /* Query confirmed */
   return 1;
 }

@@ -69,6 +69,7 @@ int disk_drive_insert( const disk_drive_info_t *drive,
 int disk_drive_insert_file( const disk_drive_info_t *drive,
                                 const utils_file *file, int autoload );
 int disk_drive_save( fuse_disk_controller controller, int which, int saveas );
+int disk_drive_save_snapshot( const disk_drive_info_t *drive, const char *path );
 int disk_drive_eject( fuse_disk_controller controller, int which );
 int disk_drive_flip( fuse_disk_controller controller, int which, int flip );
 int disk_drive_writeprotect( fuse_disk_controller controller, int which, int wrprot );

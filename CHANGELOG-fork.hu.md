@@ -6,6 +6,15 @@ Ennek a változatnak a módosításai a Fuse 1.10.2-höz képest (a
 v1.10.1-hu.4-ig: 1.10.1, a v1.10.0-hu.1-ig: 1.10.0). Magának a Fuse-nak a változásai a
 [ChangeLog](ChangeLog) fájlban vannak (angolul).
 
+## Kiadatlan
+
+### Kijelző
+
+- Az ablak megtartja a méretét, amikor Timex (TC2048, TC2068, TS2068) vagy
+  Spectrum SE gépre váltasz, illetve onnan vissza. Eddig ilyenkor a nagyítás
+  alaphelyzetbe állt: a Timex gépeken 2×, a többin 1× lett. A visszaváltás a
+  korábbi grafikus szűrőt (például PAL TV) is visszahozza.
+
 ## v1.10.2-hu.1 – 2026-12-27
 
 Mostantól a Fuse 1.10.2-re épül (ennek változásai a [ChangeLog](ChangeLog)

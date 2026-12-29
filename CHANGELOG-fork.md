@@ -6,6 +6,15 @@ Changes of this fork on top of Fuse 1.10.2 (until v1.10.1-hu.4:
 1.10.1, until v1.10.0-hu.1: 1.10.0).
 The changes of Fuse itself are in [ChangeLog](ChangeLog).
 
+## Unreleased
+
+### Display
+
+- The window keeps its size when switching to a Timex machine (TC2048,
+  TC2068, TS2068) or the Spectrum SE and back. The scaling used to be reset
+  to 2x on these and to 1x on the others. Switching back also restores the
+  graphics filter used before (e.g. PAL TV).
+
 ## v1.10.2-hu.1 – 2026-12-27
 
 Now based on Fuse 1.10.2 (its changes are in [ChangeLog](ChangeLog)), with

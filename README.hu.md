@@ -201,8 +201,8 @@ Z80-a) saját AY hanggenerátorral, az emulált géptől függetlenül.
   nélküli, egész számú nagyítással – a nem hivatalos
   [jfroco/fuse](https://github.com/jfroco/fuse) változatból átvéve.
 - **Folytatás ott, ahol abbahagytam** (Beállítások > Általános): kilépéskor a
-  Fuse elmenti a gépet a betett kazettával és annak állásával együtt, és a
-  következő indításkor visszaállítja.
+  Fuse elmenti a gépet a betett kazettával (és annak állásával) és a
+  lemezekkel együtt, és a következő indításkor visszaállítja.
 - A főablak, a billentyűzetkép és az AY lejátszó ablakai ott nyílnak meg,
   ahol legutóbb voltak.
 - **Az emuláció menük és párbeszédablakok alatt is fut**: a kép és a hang
@@ -269,7 +269,7 @@ címsorába (vagy a Win+R ablakba), hogy `%APPDATA%\Fuse`. Benne:
 | `fuse-ay-playlist.m3u` | az AY lejátszási lista |
 | `fuse-ts-playlist.m3u` | a TurboSound lejátszási lista |
 | `fuse_ay_lengths.txt` | az AY dalok mért hossza |
-| `fuse-last-session.*` | az utolsó munkamenet (a *Folytatás ott, ahol abbahagytam* beállítással) |
+| `fuse-last-session*.*` | az utolsó munkamenet (a *Folytatás ott, ahol abbahagytam* beállítással) |
 
 A korábbi verziók által a felhasználói mappába mentett fájlokat a program az
 első indításkor ide költözteti.

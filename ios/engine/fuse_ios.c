@@ -367,11 +367,29 @@ answer_unsaved( int discard )
   case FUSE_OPEN_SAVE_MASS_STORAGE:
     result = fuse_host_answer_mass_storage_eject( question.id, choice );
     break;
+  /* The snapshot brings its own tape or disk instead of the changed one */
+  case FUSE_OPEN_REPLACE_SNAPSHOT_TAPE:
+    result = fuse_host_answer_snapshot_tape( question.id, choice, NULL, &next );
+    break;
+  case FUSE_OPEN_REPLACE_SNAPSHOT_DISK:
+    result = fuse_host_answer_snapshot_disk( question.id, choice, NULL, &next );
+    break;
   default:
     return;
   }
   question = next;
   handle_open_result( result );
+}
+
+/* A disk which can't go into the snapshot is left out of it */
+static void
+save_snapshot( const char *path )
+{
+  fuse_open_request request;
+
+  if( fuse_host_request_snapshot_save( path, &request ) ==
+      FUSE_HOST_OPERATION_NEEDS_DECISION )
+    fuse_host_answer_snapshot_save( request.id, 1 );
 }
 
 static void
@@ -533,7 +551,7 @@ run_command( const command *next, int *paused )
     handle_open_result( fuse_host_open_file( next->text, &question ) );
     break;
   case COMMAND_SAVE_SNAPSHOT:
-    fuse_host_save_snapshot_file( next->text ); break;
+    save_snapshot( next->text ); break;
   case COMMAND_LOAD_BASIC: load_basic( next->text, next->value ); break;
   case COMMAND_SAVE_BASIC: save_basic( next->text ); break;
   case COMMAND_SELECT_MACHINE:

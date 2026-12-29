@@ -57,5 +57,6 @@ int opus_disk_writeprotect( opus_drive_number which, int wrprot );
 fdd_t *opus_get_fdd( opus_drive_number which );
 
 int opus_unittest( void );
+int opus_snapshot_disk_busy( void );
 
 #endif                  /* #ifndef FUSE_OPUS_H */

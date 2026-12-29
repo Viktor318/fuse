@@ -185,7 +185,7 @@ AY sound generator of its own, apart from the emulated machine.
   scaled, taken over from the unofficial
   [jfroco/fuse](https://github.com/jfroco/fuse) fork.
 - **Resume last session** (Options > General): the machine, with the
-  inserted tape and its position, is saved when Fuse exits and restored at the
+  inserted tape, its position and the disks, is saved when Fuse exits and restored at the
   next start.
 - The main window, the keyboard picture and the AY player windows open where
   they were last time.
@@ -249,7 +249,7 @@ Everything is kept in the **Fuse folder of your Roaming folder**: type
 | `fuse-ay-playlist.m3u` | the AY playlist |
 | `fuse-ts-playlist.m3u` | the TurboSound playlist |
 | `fuse_ay_lengths.txt` | the measured lengths of AY songs |
-| `fuse-last-session.*` | the last session (with *Resume last session*) |
+| `fuse-last-session*.*` | the last session (with *Resume last session*) |
 
 Files of earlier versions in your user folder are moved there at the first
 start.

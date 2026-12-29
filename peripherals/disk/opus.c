@@ -279,6 +279,20 @@ opus_motoron( fdd_t *d GCC_UNUSED, int on )
     fdd_motoron( &opus_drives[ i ], on );
 }
 
+static void
+opus_set_drive( libspectrum_byte data )
+{
+  int drive = ( data & 0x02 ) == 2 ? 1 : 0;
+  int side = ( data & 0x10 ) ? 1 : 0;
+  int i;
+
+  for( i = 0; i < OPUS_NUM_DRIVES; i++ )
+    fdd_set_head( &opus_drives[ i ], side );
+  fdd_select( &opus_drives[ !drive ], 0 );
+  fdd_select( &opus_drives[ drive ], 1 );
+  opus_fdc->current_drive = &opus_drives[ drive ];
+}
+
 /*
  * opus_6821_access( reg, data, dir )
  *
@@ -297,28 +311,13 @@ static libspectrum_byte
 opus_6821_access( libspectrum_byte reg, libspectrum_byte data,
                   libspectrum_byte dir )
 {
-  int drive, side;
-  int i;
-
   switch( reg & 0x03 ) {
   case 0:
     if( dir ) {
       if( control_a & 0x04 ) {
         data_reg_a = data;
 
-        drive = ( data & 0x02 ) == 2 ? 1 : 0;
-        side = ( data & 0x10 )>>4 ? 1 : 0;
-
-        for( i = 0; i < OPUS_NUM_DRIVES; i++ ) {
-          fdd_set_head( &opus_drives[ i ], side );
-        }
-
-        fdd_select( &opus_drives[ (!drive) ], 0 );
-        fdd_select( &opus_drives[ drive ], 1 );
-
-        if( opus_fdc->current_drive != &opus_drives[ drive ] ) {
-          opus_fdc->current_drive = &opus_drives[ drive ];
-        }
+        opus_set_drive( data );
       } else {
         data_dir_a = data;
       }
@@ -488,7 +487,8 @@ opus_from_snapshot( libspectrum_snap *snap )
 
   opus_fdc->direction = libspectrum_snap_opus_direction( snap );
 
-  wd_fdc_cr_write ( opus_fdc, libspectrum_snap_opus_status ( snap ) );
+  /* Saved status is not a command; in-flight commands are not resumed. */
+  opus_fdc->status_register = libspectrum_snap_opus_status( snap ) & ~WD_FDC_SR_BUSY;
   wd_fdc_tr_write ( opus_fdc, libspectrum_snap_opus_track  ( snap ) );
   wd_fdc_sec_write( opus_fdc, libspectrum_snap_opus_sector ( snap ) );
   wd_fdc_dr_write ( opus_fdc, libspectrum_snap_opus_data   ( snap ) );
@@ -498,12 +498,19 @@ opus_from_snapshot( libspectrum_snap *snap )
   data_reg_b = libspectrum_snap_opus_data_reg_b( snap );
   data_dir_b = libspectrum_snap_opus_data_dir_b( snap );
   control_b  = libspectrum_snap_opus_control_b ( snap );
+  opus_set_drive( data_reg_a );
 
   if( libspectrum_snap_opus_paged( snap ) ) {
     opus_page();
   } else {
     opus_unpage();
   }
+}
+
+int
+opus_snapshot_disk_busy( void )
+{
+  return opus_fdc && opus_fdc->state != WD_FDC_STATE_NONE;
 }
 
 static void

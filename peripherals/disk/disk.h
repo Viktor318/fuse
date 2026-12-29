@@ -86,6 +86,8 @@ typedef enum disk_dens_t {
   DISK_HD,		/* 12500 bpt*/
 } disk_dens_t;
 
+typedef struct disk_sector_data_t disk_sector_data_t;
+
 typedef struct disk_t {
   char *filename;	/* original filename */
   int sides;		/* 1 or 2 */
@@ -98,6 +100,8 @@ typedef struct disk_t {
   disk_error_t status;		/* last error code */
   libspectrum_byte *data;	/* disk data */
 /* private part */
+  /* Owned oversized read observations; only bytes absent from the raw track. */
+  disk_sector_data_t *sector_data;
   int tlen;			/* length of a track with clock and other marks (bpt + 3/8bpt) */
   int c_bpt;			/* current track bpt value it can be other than allocated bpt */
   libspectrum_byte *track;	/* current track data bytes */
@@ -164,14 +168,29 @@ int disk_merge_sides( disk_t *d, disk_t *d1, disk_t *d2, int autofill );
 /* write a disk image file (from the disk buffer). the d->type
    gives the format of file. if it DISK_TYPE_AUTO, disk_write
    try to guess from the file name (extension). if fail save as
-   UDI.
+   UDI. CPC-family saves analyse track capabilities before choosing classic
+   CPC or extended DSK; unsupported layouts are rejected before output.
 */
 int disk_write( disk_t *d, const char *filename );
+/* Snapshot IO: no filesystem access or mutation of the mounted disk.
+   Read requires an empty disk. Export returns owned bytes, freed with
+   libspectrum_free; unsupported/lossy representations return DISK_GEOM. */
+int disk_read_buffer( disk_t *d, const libspectrum_byte *data, size_t length,
+                      libspectrum_id_t format );
+int disk_export_buffer( const disk_t *d, disk_type_t type,
+                        libspectrum_byte **data, size_t *length );
 /* format disk to plus3 accept for formatting
 */
 int disk_preformat( disk_t *d );
 /* close a disk and free buffers
 */
 void disk_close( disk_t *d );
+/* Oversized sector observations. Reads do not move the physical cursor.
+   Physical writes update all observed revolutions; rewriting a record's
+   address/sync invalidates it. Discard accepts -1 for all tracks. */
+int disk_read_sector_data( const disk_t *d, int start, int offset,
+                           libspectrum_byte *value );
+void disk_write_sector_data( disk_t *d, int position, libspectrum_byte value );
+void disk_discard_sector_data( disk_t *d, int track );
 
 #endif /* FUSE_DISK_H */

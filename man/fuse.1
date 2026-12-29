@@ -1616,6 +1616,28 @@ format supported by
 .IR libspectrum "(3)."
 .RE
 .PP
+.B \-\-snapshot\-include\-disks
+.RS
+Include mounted +3, Beta Disk, +D and Opus disks, including unsaved edits,
+in saved SZX snapshots. Enabled by default; use
+.RB ` \-\-no\-snapshot\-include\-disks '
+to disable. Same as the Media Options dialog's
+.I "Include supported disks in snapshots"
+option. This option does not affect RZX recordings or checkpoints.
+.RE
+.PP
+.B \-\-snapshot\-include\-tape
+.RS
+Include the mounted tape in saved snapshots when the format supports it.
+Disabled by default; use
+.RB ` \-\-no\-snapshot\-include\-tape '
+to disable. Same as the Media Options dialog's
+.I "Include tape in snapshots"
+option. Tape contents include unsaved changes, but saving a snapshot does
+not mark the tape as saved separately. This option does not affect RZX
+checkpoints.
+.RE
+.PP
 .B \-\-sound
 .RS
 Specify whether Fuse should produce sound. (Enabled by default, but
@@ -2370,12 +2392,45 @@ files are not required to restore embedded ROMs. Z80 and SNA snapshots
 cannot preserve machine ROM images. Z80 snapshots can preserve Interface 1
 and +D ROMs, but support for other peripheral and cartridge ROMs depends
 on the snapshot format.
+.PP
+Enable
+.I "Include tape in snapshots"
+in Media Options to embed the current tape in an SZX file. This is disabled
+by default. The tape's current contents and block position are included,
+without stopping playback or recording or clearing unsaved changes.
+Progress within a block and pending recorded pulses cannot be preserved;
+saving with such activity reports major information loss. Z80 and SNA
+cannot include tape images and report minor information loss when inclusion
+was requested. If the tape cannot be exported, Fuse offers to save without
+it or cancel. A tape export error does not silently omit the tape.
+.PP
+The separate
+.I "Include supported disks in snapshots"
+option, enabled by default, embeds mounted +3, Beta Disk, +D and Opus disks
+in SZX snapshots, including unsaved edits. Saving a snapshot does not write
+to the original disk files or mark them as saved separately. If a disk cannot
+be included, Fuse offers to omit it or cancel. In-progress disk operations
+cannot be resumed, and Fuse warns about state the snapshot cannot preserve.
+When loading embedded disks, unsaved changes offer save/discard/keep/cancel;
+missing images leave existing media alone.
 .RE
 .PP
 .I "File, Recording, Record..."
 .RS
 Start recording input to an RZX file, initialised from the current
 emulation state. You will be prompted for a filename to use.
+.PP
+The embedded initial snapshot includes current tape contents and block position
+and mounted +3, Beta Disk, +D and Opus disks, independently of the ordinary
+snapshot inclusion options. Media is not marked as saved separately. In-progress
+operations which cannot be preserved cause an information-loss warning.
+If media export fails, recording does not start rather than silently omitting it.
+.PP
+Later manual, automatic and final snapshots do not contain additional media
+images. These checkpoints retain current media when restored; they do not
+rewind its contents or position. Rollback after media changes may therefore
+not reproduce the original state. Rolling back to the initial snapshot uses
+the usual embedded-media replacement choices.
 .RE
 .PP
 .I "File, Recording, Record from snapshot..."
@@ -5960,7 +6015,7 @@ Opus Discovery file formats.
 .PP
 Fuse supports most of the above formats for writing:
 .I ".UDI .FDI .MGT .IMG .SAD .D80 .D40 .TRD .SCL .OPD .OPU .DSK"
-(only the old CPC format).
+(standard CPC format when lossless, otherwise extended DSK).
 .PP
 You can save disk images with any output
 format, just select the appropriate extension. (e.g.
@@ -5977,8 +6032,8 @@ contains three dumps of the loaded disk image at different details.
 Not all image formats can store all disk images.
 You cannot save a disk image with an inappropriate format
 that loses some information (e.g. variable track length or
-sector length). Classic CPCEMU .dsk images cannot store unformatted tracks,
-so a newly inserted blank disk must be saved in another format, such as UDI.
+sector length). Classic CPCEMU .dsk images cannot store unformatted tracks;
+Fuse uses extended DSK for these, including newly inserted blank disks.
 .\"
 .\"------------------------------------------------------------------
 .\"
@@ -5990,7 +6045,14 @@ the value may be random between consecutive reads of the same sector.
 Two disk image formats (Extended DSK and UDI) can store this type
 of data.
 Fuse can read and use weak sector data from EDSK and UDI files when
-present, and can save back weak sector data to UDI image format.
+present, and can save current weak sector data to UDI or extended DSK.
+Ordinary .dsk saving and snapshot disk inclusion use the same validated
+exporters: standard CPC when lossless, otherwise extended DSK. Extended DSK
+uses multiple copies for weak bytes and preserves track lengths, sector
+positions, representable CRC/gap data and full 32K captured read streams.
+Fuse checks that the chosen format can preserve the current layout before
+saving. Unsupported layouts and formats unable to store captured read streams
+are rejected rather than silently losing them.
 .\"
 .\"------------------------------------------------------------------
 .\"

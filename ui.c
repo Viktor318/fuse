@@ -856,6 +856,25 @@ ui_tape_close( void )
   return tape_finish_eject();
 }
 
+/* Before exiting with the session kept: the tape stays where it is, even if
+   the changes are not saved. Returns non-zero if cancelled or failed */
+int
+ui_tape_confirm_changes( void )
+{
+  int error;
+
+  if( tape_recording ) {
+    error = tape_record_stop(); if( error ) return error;
+  }
+  if( !tape_modified ) return 0;
+
+  switch( ui_confirm_save( "Tape has been modified.\nDo you want to save it?" ) ) {
+  case UI_CONFIRM_SAVE_SAVE: return ui_tape_write();
+  case UI_CONFIRM_SAVE_DONTSAVE: return 0;
+  default: return 1;
+  }
+}
+
 int
 ui_tape_write( void )
 {

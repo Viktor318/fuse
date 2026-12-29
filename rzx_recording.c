@@ -71,7 +71,13 @@ libspectrum_rzx_dsa_key rzx_key = {
   "948744AA7A1D1BE9EE65150B0A95A678B4181F0E"	       /* x */
 };
 
-static int rzx_add_snap( libspectrum_rzx *to_rzx, int automatic );
+typedef enum {
+  RZX_CAPTURE_CHECKPOINT,
+  RZX_CAPTURE_FOUNDING
+} rzx_capture_mode;
+
+static int rzx_add_snap( libspectrum_rzx *to_rzx, int automatic,
+                         rzx_capture_mode mode );
 static void start_recording( libspectrum_rzx *to_rzx, int competition_mode );
 static void autosave_prune( void );
 static void autosave_frame( void );
@@ -89,12 +95,22 @@ rzx_recording_init( void )
 }
 
 static int
-rzx_add_snap( libspectrum_rzx *to_rzx, int automatic )
+rzx_add_snap( libspectrum_rzx *to_rzx, int automatic, rzx_capture_mode mode )
 {
-  int error;
+  int error, flags = 0;
   libspectrum_snap *snap = libspectrum_snap_alloc();
 
   error = snapshot_copy_to( snap );
+  /* The founding state must stand alone. Checkpoints describe machine state,
+     not historical copies of mounted media. This policy is independent of
+     the ordinary snapshot-save preference. */
+  if( !error ) {
+    error = snapshot_capture_media( snap, &flags,
+      mode == RZX_CAPTURE_FOUNDING ? SNAPSHOT_MEDIA_ALL : 0 );
+    if( error )
+      ui_error( UI_ERROR_ERROR,
+                "Unable to include media in the initial snapshot; recording was not started" );
+  }
   if( error ) {
     libspectrum_snap_free( snap );
     return error;
@@ -106,25 +122,18 @@ rzx_add_snap( libspectrum_rzx *to_rzx, int automatic )
     return error;
   }
 
+  snapshot_report_loss( flags );
   return 0;
 }
 
 int
 rzx_insert_snapshot( void )
 {
-  libspectrum_snap *snap;
   int error;
   if( !rzx_recording ) return 1;
   libspectrum_rzx_stop_input( rzx );
-  snap = libspectrum_snap_alloc();
-  error = snapshot_copy_to( snap );
-  if( error ) {
-    libspectrum_snap_free( snap );
-    return error;
-  }
-  error = libspectrum_rzx_add_snap( rzx, snap, 0 );
-  if( error ) libspectrum_snap_free( snap );
-  else rollback_generation++;
+  error = rzx_add_snap( rzx, 0, RZX_CAPTURE_CHECKPOINT );
+  if( !error ) rollback_generation++;
   libspectrum_rzx_start_input( rzx, tstates );
   return error;
 }
@@ -142,11 +151,13 @@ int rzx_start_recording( const char *filename, int embed_snapshot )
 
   /* If we're embedding a snapshot, create it now */
   if( embed_snapshot ) {
-    error = rzx_add_snap( rzx, 0 );
+    error = rzx_add_snap( rzx, 0, RZX_CAPTURE_FOUNDING );
 
     if( error ) {
       libspectrum_free( rzx_filename );
+      rzx_filename = NULL;
       libspectrum_rzx_free( rzx );
+      rzx = NULL;
       return error;
     }
   }
@@ -172,7 +183,8 @@ int rzx_stop_recording( void )
   if( settings_current.movie_stop_after_rzx ) movie_stop();
 
   /* Embed final snapshot */
-  if( !rzx_competition_mode ) rzx_add_snap( rzx, 0 );
+  if( !rzx_competition_mode )
+    rzx_add_snap( rzx, 0, RZX_CAPTURE_CHECKPOINT );
 
   libspectrum_free( rzx_in_bytes );
   rzx_in_bytes = NULL;
@@ -533,7 +545,7 @@ rzx_frame_interrupt_complete( void )
 
   autosave_pending = 0;
 
-  error = rzx_add_snap( rzx, 1 );
+  error = rzx_add_snap( rzx, 1, RZX_CAPTURE_CHECKPOINT );
   if( error ) {
     rzx_stop_recording();
     return error;

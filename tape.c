@@ -251,6 +251,83 @@ tape_read_buffer( unsigned char *buffer, size_t length, libspectrum_id_t type,
 }
 
 int
+tape_snapshot_capture( libspectrum_snap *snap, int *flags )
+{
+  libspectrum_byte *data = NULL;
+  size_t length;
+  libspectrum_id_t format;
+  libspectrum_word block;
+  int export_flags, error;
+
+  if( libspectrum_snap_tape_data( snap ) ) return LIBSPECTRUM_ERROR_INVALID;
+  /* Only contents and block position are representable. Pending recording
+     intervals and a partially consumed playback interval are not captured. */
+  if( tape_playing || tape_recording || next_tape_edge_tstates ||
+      trap_resume_pending )
+    *flags |= LIBSPECTRUM_FLAG_SNAPSHOT_MAJOR_INFO_LOSS;
+  error = libspectrum_tape_export_snapshot( tape, &data, &length, &format,
+                                            &block, &export_flags );
+  if( error ) return error;
+  libspectrum_snap_set_tape_data( snap, data );
+  libspectrum_snap_set_tape_length( snap, length );
+  libspectrum_snap_set_tape_format( snap, format );
+  libspectrum_snap_set_tape_block( snap, block );
+  *flags |= export_flags;
+  return 0;
+}
+
+int
+tape_snapshot_prepare( libspectrum_snap *snap, libspectrum_tape **prepared )
+{
+  libspectrum_tape *candidate;
+  int error;
+
+  *prepared = NULL;
+  if( !libspectrum_snap_tape_data( snap ) ) return 0;
+  candidate = libspectrum_tape_alloc();
+  error = libspectrum_tape_read( candidate, libspectrum_snap_tape_data( snap ),
+                                 libspectrum_snap_tape_length( snap ),
+                                 libspectrum_snap_tape_format( snap ), NULL );
+  if( !error )
+    error = libspectrum_tape_nth_block( candidate,
+                                       libspectrum_snap_tape_block( snap ) );
+  if( error ) {
+    libspectrum_tape_free( candidate );
+    return error;
+  }
+  *prepared = candidate;
+  return 0;
+}
+
+int
+tape_snapshot_install( libspectrum_tape *prepared )
+{
+  int error;
+
+  /* Recording must be resolved before the machine's clock is restored. */
+  if( tape_recording ) return 1;
+  error = tape_stop(); if( error ) return error;
+  tape_invalidate_eject_request();
+  libspectrum_tape_free( tape );
+  tape = prepared;
+  tape_record_set_tape( tape );
+  event_remove_type( tape_edge_event );
+  event_remove_type( tape_mic_off_event );
+  tape_microphone = 0;
+  tape_stop_pending = 0;
+  tape_autoplay = 0;
+  tape_clock = machine_current->timings.processor_speed;
+  tape_modified = 0;
+  tape_autoplay_blocked = 0;
+  trap_resume_pending = 0;
+  trap_pzx_ready = 0;
+  tape_clock_remainder = 0;
+  next_tape_edge_tstates = 0;
+  ui_tape_browser_update( UI_TAPE_BROWSER_NEW_TAPE, NULL );
+  return 0;
+}
+
+int
 tape_prepare_eject( fuse_media_decision_id *request )
 {
   int error;

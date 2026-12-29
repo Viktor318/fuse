@@ -63,12 +63,15 @@ disk_drive_info_t *disk_drive_find( fuse_disk_controller controller, int drive )
 void disk_drive_foreach( void (*visit)( const disk_drive_info_t *drive ) );
 int disk_drive_any_available( void );
 int disk_drive_eject_all( void );
+/* Offer to save the modified disks, but leave them inserted */
+int disk_drive_confirm_changes( void );
 
 int disk_drive_insert( const disk_drive_info_t *drive,
                            const char *filename, int autoload );
 int disk_drive_insert_file( const disk_drive_info_t *drive,
                                 const utils_file *file, int autoload );
 int disk_drive_save( fuse_disk_controller controller, int which, int saveas );
+int disk_drive_save_snapshot( const disk_drive_info_t *drive, const char *path );
 int disk_drive_eject( fuse_disk_controller controller, int which );
 int disk_drive_flip( fuse_disk_controller controller, int which, int flip );
 int disk_drive_writeprotect( fuse_disk_controller controller, int which, int wrprot );

@@ -350,11 +350,9 @@ beta_dr_write( libspectrum_word port GCC_UNUSED, libspectrum_byte b )
   wd_fdc_dr_write( beta_fdc, b );
 }
 
-void
-beta_sp_write( libspectrum_word port GCC_UNUSED, libspectrum_byte b )
+static void
+beta_set_control( libspectrum_byte b )
 {
-  if( !beta_active ) return;
-  
   /* reset 0x04 and then set it to reset controller */
   beta_select_drive( b & 0x03 );
   /* 0x08 = block hlt, normally set */
@@ -364,6 +362,13 @@ beta_sp_write( libspectrum_word port GCC_UNUSED, libspectrum_byte b )
   beta_fdc->dden = b & 0x20 ? 1 : 0;
 
   beta_system_register = b;
+}
+
+void
+beta_sp_write( libspectrum_word port GCC_UNUSED, libspectrum_byte b )
+{
+  if( !beta_active ) return;
+  beta_set_control( b );
 }
 
 libspectrum_byte
@@ -488,11 +493,18 @@ beta_from_snapshot( libspectrum_snap *snap )
 
   beta_fdc->direction = libspectrum_snap_beta_direction( snap );
 
-  beta_cr_write ( 0x001f, 0 );
-  beta_tr_write ( 0x003f, libspectrum_snap_beta_track ( snap ) );
-  beta_sec_write( 0x005f, libspectrum_snap_beta_sector( snap ) );
-  beta_dr_write ( 0x007f, libspectrum_snap_beta_data  ( snap ) );
-  beta_sp_write ( 0x00ff, libspectrum_snap_beta_system( snap ) );
+  /* Saved status is not a command; in-flight commands are not resumed. */
+  beta_fdc->status_register = libspectrum_snap_beta_status( snap ) & ~WD_FDC_SR_BUSY;
+  wd_fdc_tr_write ( beta_fdc, libspectrum_snap_beta_track ( snap ) );
+  wd_fdc_sec_write( beta_fdc, libspectrum_snap_beta_sector( snap ) );
+  wd_fdc_dr_write ( beta_fdc, libspectrum_snap_beta_data  ( snap ) );
+  beta_set_control( libspectrum_snap_beta_system( snap ) );
+}
+
+int
+beta_snapshot_disk_busy( void )
+{
+  return beta_fdc && beta_fdc->state != WD_FDC_STATE_NONE;
 }
 
 void

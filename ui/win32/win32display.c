@@ -110,10 +110,21 @@ static scaler_type fullscreen_saved_scaler = SCALER_NUM;
 static scaler_type fullscreen_auto_scaler = SCALER_NUM;
 static scaler_type fullscreen_restore_scaler = SCALER_NUM;
 
+/* The size and type of machine fullscreen_saved_scaler was used with */
+static int fullscreen_saved_size, fullscreen_saved_timex;
+
+/* Timex machines have an image twice as large and scalers of their own:
+   whether the image is for one of them, and the last scaler used with the
+   other machines [0] and with Timex ones [1] */
+static int image_timex = 0;
+static scaler_type last_scaler[2] = { SCALER_NORMAL, SCALER_NORMAL };
+
 static int init_colours( void );
 static void win32display_add_dirty_area( int x, int y, int width, int height );
 static void win32display_scale_dirty_areas( void );
-static void register_scalers( int force_scaler );
+static void register_scalers( int force_scaler, int size );
+static int scaler_size( scaler_type scaler );
+static scaler_type scaler_for_window_size( int size );
 static void win32display_load_gfx_mode( void );
 static void fullscreen_pick_scaler( void );
 
@@ -301,7 +312,7 @@ win32display_drawing_area_resize( int width, int height, int force_scaler )
 
   win32display_current_size = size;
 
-  register_scalers( force_scaler );
+  register_scalers( force_scaler, 0 );
 
   display_refresh_all();
 
@@ -312,12 +323,22 @@ int
 uidisplay_init( int width, int height )
 {
   const char *machine_name;
+  int timex = !!machine_current->timex;
+  int size = 0;
+
+  /* The scalers change between Timex and other machines: keep the size of
+     the window, and remember the scaler for the way back */
+  if( image_width && timex != image_timex && current_scaler != SCALER_NUM ) {
+    size = scaler_size( current_scaler );
+    last_scaler[ image_timex ] = current_scaler;
+  }
+  image_timex = timex;
 
   image_width = width; image_height = height;
   image_scale = width / DISPLAY_ASPECT_WIDTH;
   SetRectEmpty( &invalidated_area );
 
-  register_scalers( 0 );
+  register_scalers( 0, size );
 
   display_refresh_all();
 
@@ -336,8 +357,11 @@ uidisplay_init( int width, int height )
   return 0;
 }
 
+/* Register the scalers of the current machine and select one: the current
+   one if it is available, or if `size' is not zero, one whose image has that
+   size (see scaler_size()) */
 static void
-register_scalers( int force_scaler )
+register_scalers( int force_scaler, int size )
 {
   scaler_type scaler;
 
@@ -376,6 +400,8 @@ register_scalers( int force_scaler )
 
   scaler =
     scaler_is_supported( current_scaler ) ? current_scaler : SCALER_NORMAL;
+
+  if( size ) scaler = scaler_for_window_size( size );
 
   if( force_scaler ) {
     switch( win32display_current_size ) {
@@ -680,6 +706,20 @@ scaler_size( scaler_type scaler )
   return scaler_get_scaling_factor( scaler ) * image_scale + 0.5;
 }
 
+/* The scaler of the current machine whose image has the given size: of the
+   same family as the last one used with this type of machine if possible */
+static scaler_type
+scaler_for_window_size( int size )
+{
+  scaler_type scaler;
+
+  scaler = scaler_for_size( last_scaler[ image_timex ], size );
+  if( scaler_is_supported( scaler ) && scaler_size( scaler ) == size )
+    return scaler;
+
+  return scaler_for_size( SCALER_NORMAL, size );
+}
+
 /* The scaler of the current family whose image, replicated by an integer
    factor, covers the most of the full screen area */
 static scaler_type
@@ -736,6 +776,8 @@ win32display_fullscreen_begin( void )
 {
   fullscreen = 1;
   fullscreen_saved_scaler = current_scaler;
+  fullscreen_saved_size = scaler_size( current_scaler );
+  fullscreen_saved_timex = image_timex;
   fullscreen_auto_scaler = SCALER_NUM;
 }
 
@@ -760,8 +802,14 @@ win32display_fullscreen_end( void )
 {
   /* Go back to the windowed scaler, unless the user picked another one
      while in full screen */
-  fullscreen_restore_scaler = current_scaler == fullscreen_auto_scaler ?
-                              fullscreen_saved_scaler : current_scaler;
+  if( current_scaler != fullscreen_auto_scaler )
+    fullscreen_restore_scaler = current_scaler;
+  else if( image_timex != fullscreen_saved_timex )
+    /* The machine has changed since: keep the size of the window */
+    fullscreen_restore_scaler =
+      scaler_for_window_size( fullscreen_saved_size );
+  else
+    fullscreen_restore_scaler = fullscreen_saved_scaler;
   fullscreen = 0;
 }
 

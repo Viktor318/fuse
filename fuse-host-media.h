@@ -54,7 +54,11 @@ typedef enum fuse_open_question {
   FUSE_OPEN_MERGE_FLOPPY,
   FUSE_OPEN_MAP_JOYSTICK,
   FUSE_OPEN_SAVE_MASS_STORAGE,
-  FUSE_OPEN_RZX_EXTERNAL_SNAPSHOT
+  FUSE_OPEN_RZX_EXTERNAL_SNAPSHOT,
+  FUSE_OPEN_REPLACE_SNAPSHOT_TAPE,
+  FUSE_OPEN_SAVE_SNAPSHOT_WITHOUT_TAPE,
+  FUSE_OPEN_REPLACE_SNAPSHOT_DISK,
+  FUSE_OPEN_SAVE_SNAPSHOT_WITHOUT_MEDIA
 } fuse_open_question;
 
 /* Copied by value. Use the matching answer for the question. Tape Save needs
@@ -85,7 +89,21 @@ fuse_host_operation_result fuse_host_answer_snapshot_joystick(
   fuse_media_decision_id id, const fuse_host_joystick *slot,
   fuse_open_request *next );
 
-/* NULL cancels replay. A chosen snapshot can return a joystick question. */
+/* Dirty tape replacement: SAVE (with a path), DISCARD, KEEP, or CANCEL.
+   KEEP retains the current tape and position; CANCEL abandons the load.
+   A successful reply may return another snapshot question. */
+fuse_host_operation_result fuse_host_answer_snapshot_tape(
+  fuse_media_decision_id id, fuse_media_decision_choice choice,
+  const char *filename, fuse_open_request *next );
+
+/* Snapshot disk replacement uses detail.floppy and the same choices as tape.
+   SAVE may use NULL when has_save_target is true. Replies can return the next
+   drive question; no media is replaced until all decisions are complete. */
+fuse_host_operation_result fuse_host_answer_snapshot_disk(
+  fuse_media_decision_id id, fuse_media_decision_choice choice,
+  const char *filename, fuse_open_request *next );
+
+/* NULL cancels replay. A chosen snapshot can return a snapshot question. */
 fuse_host_operation_result fuse_host_answer_rzx_external_snapshot(
   fuse_media_decision_id id, const char *filename, fuse_open_request *next );
 
@@ -98,9 +116,13 @@ fuse_host_operation_result fuse_host_play_rzx( const char *filename,
    legacy Fuse. The existing stop-after-RZX preference still applies. */
 fuse_host_operation_result fuse_host_record_movie_from_rzx(
   const char *filename, const char *movie_target, fuse_open_request *request );
+/* An embedded founding snapshot includes tape and +3/Beta/+D/Opus disk contents
+   regardless of ordinary inclusion preferences. Media export failure prevents
+   recording from starting; dirty state is unchanged. Later checkpoints contain
+   no media images. */
 fuse_host_operation_result fuse_host_start_rzx_recording( const char *filename,
                                                           int embed_snapshot );
-/* Snapshot-based starts may return a joystick question. Recording begins
+/* Snapshot-based starts may return a snapshot question. Recording begins
    only after the snapshot is restored. Continue writes back to filename. */
 fuse_host_operation_result fuse_host_record_rzx_from_snapshot(
   const char *snapshot, const char *filename, int embed_snapshot,
@@ -136,7 +158,9 @@ void fuse_rzx_rollback_list_free( fuse_rzx_rollback_list *list );
 fuse_host_operation_result fuse_host_select_rzx_rollback_point(
   uint64_t generation, size_t ordinal, fuse_open_request *request );
 
-/* Roll back to the latest snapshot without first copying a list. */
+/* Roll back to the latest snapshot without first copying a list. Ordinary
+   checkpoints retain current media; selecting the founding snapshot may return
+   media replacement questions. Rollback does not generally rewind media. */
 fuse_host_operation_result fuse_host_rollback_rzx( fuse_open_request *request );
 fuse_host_operation_result fuse_host_insert_rzx_snapshot( void );
 fuse_host_operation_result fuse_host_stop_rzx( void );
@@ -187,8 +211,18 @@ fuse_host_operation_result fuse_host_answer_mass_storage_eject(
    or new overwrite confirmation: an existing target can be truncated/replaced.
    Uses the menu's nested pause/write/unpause sequence (including competition
    RZX finalization on first pause). Nonzero writer result maps MEDIA_ERROR;
-   no rollback, durability or complete-state preservation guarantee. */
+   BUSY while another media decision is pending. No rollback, durability or
+   complete-state preservation guarantee. */
 fuse_host_operation_result fuse_host_save_snapshot_file( const char *filename );
+/* Like save_snapshot_file, but unsupported requested media inclusion returns
+   NEEDS_DECISION with FUSE_OPEN_SAVE_SNAPSHOT_WITHOUT_TAPE (tape only) or
+   FUSE_OPEN_SAVE_SNAPSHOT_WITHOUT_MEDIA. The captured state and chosen filename
+   are retained. Reply 1 to save without requested media, 0 to cancel.
+   The original save_snapshot_file fails instead, without invoking UI. */
+fuse_host_operation_result fuse_host_request_snapshot_save(
+  const char *filename, fuse_open_request *request );
+fuse_host_operation_result fuse_host_answer_snapshot_save(
+  fuse_media_decision_id id, int save_without_media );
 
 /* Explicit deck controls: toggle is the existing manual Play/Stop intent, not
    File Open/autoload. Stop affects playback, not recording. Rewind succeeds on

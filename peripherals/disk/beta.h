@@ -83,5 +83,6 @@ int beta_disk_write( beta_drive_number which, const char *filename );
 fdd_t *beta_get_fdd( beta_drive_number which );
 
 int beta_unittest( void );
+int beta_snapshot_disk_busy( void );
 
 #endif                  /* #ifndef FUSE_BETA_H */

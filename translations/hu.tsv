@@ -177,6 +177,8 @@ group	context	english	hungarian
 2 Beállítások (Options)	IDD_OPT_MEDIA: AUTOCHECKBOX	&Detect loaders	Betöltők &felismerése
 2 Beállítások (Options)	IDD_OPT_MEDIA: AUTOCHECKBOX	&Fastloading	Gyors&töltés
 2 Beállítások (Options)	IDD_OPT_MEDIA: AUTOCHECKBOX	Use &tape traps	Kazetta-&ROM-gyorsítás (traps)
+2 Beállítások (Options)	IDD_OPT_MEDIA: AUTOCHECKBOX	&Include tape in snapshots	&Kazetta mentése a pillanatképbe
+2 Beállítások (Options)	IDD_OPT_MEDIA: AUTOCHECKBOX	Include supported disks in &snapshots	&Pillanatképbe a lemezek is (+3, Beta, +D, Opus)
 2 Beállítások (Options)	IDD_OPT_MEDIA: AUTOCHECKBOX	Accelerate l&oaders	Betöltők gyor&sítása
 2 Beállítások (Options)	IDD_OPT_MEDIA: AUTOCHECKBOX	Use .s&lt traps	.s&lt gyorsítás (traps)
 2 Beállítások (Options)	IDD_OPT_MEDIA: LTEXT	&MDR cartridge len	&Microdrive-kazetta hossza
@@ -523,8 +525,15 @@ group	context	english	hungarian
 4 Üzenetek	tájékoztatás	The file contained a MLT high-colour screen, loaded as mono	A fájl MLT sokszínű képet tartalmazott, egyszínűként töltődött be
 4 Üzenetek	figyelmeztetés	The last session could not be restored	Az előző munkamenetet nem sikerült visszaállítani
 4 Üzenetek	hibaüzenet	Loading a %s snapshot, but that's not available	%s pillanatkép betöltése, de ez a gép nem érhető el
-4 Üzenetek	figyelmeztetés	A large amount of information has been lost in conversion; the snapshot probably won't work	Az átalakításkor sok adat elveszett; a pillanatkép valószínűleg nem fog működni
-4 Üzenetek	figyelmeztetés	Some information has been lost in conversion; the snapshot may not work	Az átalakításkor néhány adat elveszett; lehet, hogy a pillanatkép nem fog működni
+4 Üzenetek	kérdés (OK/Mégse)	The snapshot contains a tape.\nKeep the current modified tape?	A pillanatképben kazetta is van.\nMegtartod a mostani, módosított kazettát?
+4 Üzenetek	kérdés (OK/Mégse)	The snapshot contains a disk for %s.\nKeep the current modified disk?	A pillanatképben lemez is van ehhez: %s.\nMegtartod a mostani, módosított lemezt?
+4 Üzenetek	kérdés (OK/Mégse)	The tape cannot be included in this snapshot.\nSave without the tape?	A kazetta nem tehető bele ebbe a pillanatképbe.\nMented kazetta nélkül?
+4 Üzenetek	kérdés (OK/Mégse)	Requested media cannot be included in this snapshot.\nSave without media?	A lemez vagy a kazetta nem tehető bele ebbe a pillanatképbe.\nMented nélkülük?
+4 Üzenetek	hibaüzenet	Unable to include media in the initial snapshot; recording was not started	A lemez vagy a kazetta nem tehető bele a kezdő pillanatképbe; a felvétel nem indult el
+4 Üzenetek	hibaüzenet	Snapshot disk requires an enabled controller and drive	A pillanatképben lévő lemezhez be kell kapcsolni a lemezcsatolót és a meghajtót
+4 Üzenetek	hibaüzenet	Snapshot +3 disk requires an enabled +3 drive	A pillanatképben lévő +3-as lemezhez be kell kapcsolni a +3 meghajtóját
+4 Üzenetek	figyelmeztetés	The tape or a disk was in use: the operation in progress can't be saved, and it may fail when the snapshot is loaded	A kazetta vagy a lemez éppen működött: a folyamatban lévő művelet nem menthető, és a pillanatkép betöltése után hibával megszakadhat
+4 Üzenetek	kérdés (Igen/Nem)	%s has been modified.\nDo you want to save it?	Módosult: %s.\nMented?
 4 Üzenetek	kérdés (Igen/Nem)	Tape has been modified.\nDo you want to save it?	A kazetta módosult.\nMented?
 4 Üzenetek	hibaüzenet	Tape recording is unavailable during RZX	RZX közben nem lehet kazettára felvenni
 4 Üzenetek	figyelmeztetés	Scaler id '%s' has been removed; using 'normal'	A(z) „%s” szűrő megszűnt; helyette: normal

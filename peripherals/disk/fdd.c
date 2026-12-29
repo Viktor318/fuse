@@ -187,8 +187,10 @@ fdd_init( fdd_t *d, fdd_type_t type, const fdd_params_t *dt, int reinit )
     fdd_unload( d );
     fdd_load( d, upsidedown );
   }
-   else
+  else {
     d->disk.data = NULL;
+    d->disk.sector_data = NULL;
+  }
 
   return d->status = FDD_OK;
 }
@@ -261,16 +263,21 @@ fdd_select( fdd_t *d, int select )
 }
 
 
+int
+fdd_validate_image( const fdd_t *d, const disk_t *disk )
+{
+  if( d->type == FDD_TYPE_NONE ) return FDD_NONE;
+  if( disk->sides < 0 || disk->sides > 2 ||
+      disk->cylinders < 0 || disk->cylinders > FDD_MAX_TRACK ) return FDD_GEOM;
+  return FDD_OK;
+}
+
 /* load a disk into fdd */
 int
 fdd_load( fdd_t *d, int upsidedown )
 {
-  if( d->type == FDD_TYPE_NONE )
-    return d->status = FDD_NONE;
-
-  if( d->disk.sides < 0 || d->disk.sides > 2 ||
-      d->disk.cylinders < 0 || d->disk.cylinders > FDD_MAX_TRACK )
-    return d->status = FDD_GEOM;
+  int error = fdd_validate_image( d, &d->disk );
+  if( error ) return d->status = error;
 
   if( d->auto_geom )
     d->fdd_heads = d->disk.sides;		/* 1 or 2 */
@@ -380,6 +387,12 @@ fdd_read_write_data( fdd_t *d, fdd_write_t write )
       d->index = d->disk.i >= d->disk.c_bpt ? 1 : 0;
       return d->status = FDD_RDONLY;
     }
+    if( d->disk.sector_data &&
+        ( d->disk.track[d->disk.i] != ( d->data & 0xff ) ||
+          !!bitmap_test( d->disk.clocks, d->disk.i ) != !!( d->data & 0xff00 ) ||
+          !!bitmap_test( d->disk.fm, d->disk.i ) != !!( d->marks & 1 ) ||
+          bitmap_test( d->disk.weak, d->disk.i ) ) )
+      disk_write_sector_data( &d->disk, d->disk.i, d->data & 0xff );
     d->disk.track[ d->disk.i ] = d->data & 0x00ff;
     if( d->data & 0xff00 )
       bitmap_set( d->disk.clocks, d->disk.i );

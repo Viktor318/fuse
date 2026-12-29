@@ -6,6 +6,48 @@ Ennek a változatnak a módosításai a Fuse 1.10.2-höz képest (a
 v1.10.1-hu.4-ig: 1.10.1, a v1.10.0-hu.1-ig: 1.10.0). Magának a Fuse-nak a változásai a
 [ChangeLog](ChangeLog) fájlban vannak (angolul).
 
+## Kiadatlan
+
+### Kijelző
+
+- Az ablak megtartja a méretét, amikor Timex (TC2048, TC2068, TS2068) vagy
+  Spectrum SE gépre váltasz, illetve onnan vissza. Eddig ilyenkor a nagyítás
+  alaphelyzetbe állt: a Timex gépeken 2×, a többin 1× lett. A visszaváltás a
+  korábbi grafikus szűrőt (például PAL TV) is visszahozza.
+
+### Folytatás ott, ahol abbahagytam
+
+- A lemezek is megmaradnak a következő indításig, a nem mentett
+  módosításokkal együtt; a *Mentés* továbbra is az eredeti fájlba ír.
+- A kazetta kilépéskor nem veszik el: eddig a *Fájl > Kilépés* és az ablak
+  bezárása kivette, mielőtt a Fuse elmentette volna.
+- Kilépéskor a Fuse továbbra is megkérdezi, mentse-e a módosított kazettát
+  vagy lemezt. Nem válasz esetén a fájl nem változik, de a módosítás a
+  folytatáskor megvan.
+
+### Upstream Fuse
+
+Az upstream `master`-ből (`3b51cf56`-ig):
+
+- Az SZX pillanatképbe belekerülnek a behelyezett +3, Beta, +D és Opus
+  lemezek is, a még nem mentett módosításokkal együtt. Kikapcsolható a
+  *Beállítások > Média* ablakban („Pillanatképbe a lemezek is”).
+- Kérésre a kazetta is belekerül, a kiválasztott blokkal együtt („Kazetta
+  mentése a pillanatképbe”, alapból ki).
+- Ha a betöltött pillanatképben kazetta vagy lemez van, és a mostani
+  módosult, a Fuse megkérdezi, megtartsa vagy mentse-e.
+- Az RZX felvétel kezdő pillanatképe mindig tartalmazza a kazettát és a
+  lemezeket.
+- A `.dsk` mentés kiterjesztett DSK-t készít, ha a sima formátum nem elég:
+  így az új, formázatlan +3 lemez és a gyenge szektoros lemez is menthető.
+  Az upstream kódja a +3-on formázott lemezt visszautasítaná; ebben a
+  változatban ez javítva van.
+- A +3 lemezvezérlője jól kezeli a rendkívül hosszú szektorokat is.
+
+Ebben a változatban a mentéskor csak a lényeges veszteségre figyelmeztet
+(például ha a kazetta vagy a lemez éppen működött), és `.z80` vagy `.sna`
+formátumnál megírja, ha a kért kazetta kimaradt.
+
 ## v1.10.2-hu.1 – 2026-12-27
 
 Mostantól a Fuse 1.10.2-re épül (ennek változásai a [ChangeLog](ChangeLog)

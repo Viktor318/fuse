@@ -50,6 +50,13 @@ workflows:
       # Only for the internal testers, without a review by Apple
       app_store_connect:
         auth: integration
+      # A message about each build, successful or not
+      email:
+        recipients:
+          - oszko.viktor@gmail.com
+        notify:
+          success: true
+          failure: true
 
   # Not signed, for Sideloadly
   fuse-ipad:

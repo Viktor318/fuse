@@ -2,6 +2,56 @@
 # there is no trigger, so a push alone uses no minutes. The run in the
 # simulator is on GitHub (.github/workflows/ios.yml).
 workflows:
+  # Signed, and uploaded for TestFlight. Codemagic needs for it: the API key
+  # of App Store Connect with the name "Codemagic", a distribution certificate
+  # and the App Store profile of hu.viktor318.fuse.
+  fuse-testflight:
+    name: Fuse TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    integrations:
+      app_store_connect: Codemagic
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: hu.viktor318.fuse
+      # App Store Connect takes nothing older than 26; see
+      # UIDesignRequiresCompatibility in ios/project.yml before going to 27
+      xcode: "26.6"
+      vars:
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    scripts:
+      - name: Tools
+        script: |
+          for tool in automake libtool pkgconf xcodegen; do
+            brew list "$tool" > /dev/null 2>&1 || brew install "$tool"
+          done
+      - name: Engine
+        script: ios/build-core.sh iphoneos
+      - name: Project, with a build number of its own for each upload
+        script: |
+          set -e
+          cd ios
+          sed -i '' "s/CURRENT_PROJECT_VERSION: .*/CURRENT_PROJECT_VERSION: \"$PROJECT_BUILD_NUMBER\"/" project.yml
+          grep CURRENT_PROJECT_VERSION: project.yml
+          xcodegen generate
+      - name: Signing
+        script: |
+          xcode-project use-profiles --project ios/Fuse.xcodeproj \
+            --custom-export-options='{"testFlightInternalTestingOnly": true}'
+      - name: Application
+        script: xcode-project build-ipa --project ios/Fuse.xcodeproj --scheme Fuse
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - ios/build/iphoneos/*/config.log
+    publishing:
+      # Only for the internal testers, without a review by Apple
+      app_store_connect:
+        auth: integration
+
+  # Not signed, for Sideloadly
   fuse-ipad:
     name: Fuse iPad
     instance_type: mac_mini_m2

@@ -24,6 +24,10 @@ targets:
         buildPhase: resources
       - path: ../COPYING
         buildPhase: resources
+      # Apple asks for it: what the application and the engine use of the
+      # settings, the dates of files and the clock
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: hu.viktor318.fuse
@@ -45,6 +49,11 @@ targets:
         CFBundleDevelopmentRegion: hu
         CFBundleLocalizations: [hu, en]
         UILaunchScreen: {}
+        # Built with Xcode 26 it looks as it does with Xcode 16; Xcode 27 no
+        # longer honours this
+        UIDesignRequiresCompatibility: true
+        # Nothing is encrypted: App Store Connect needn't ask at each upload
+        ITSAppUsesNonExemptEncryption: false
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         UIRequiresFullScreen: false
